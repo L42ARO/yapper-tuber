@@ -1,0 +1,554 @@
+import * as THREE from "three";
+import { DEFAULT_SIGNS, deriveSigns, faceAxes, mapToStage } from "./frame.js";
+
+// Upper body only. Hips are the bottom of the torso, not the start of a leg.
+const USED = [0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
+
+const IDLE = {
+  0: [0, 0.57, 0.09],
+  7: [-0.08, 0.6, 0],
+  8: [0.08, 0.6, 0],
+  11: [-0.2, 0.42, 0],
+  12: [0.2, 0.42, 0],
+  13: [-0.36, 0.2, 0.04],
+  14: [0.36, 0.2, 0.04],
+  15: [-0.42, 0.02, 0.08],
+  16: [0.42, 0.02, 0.08],
+  19: [-0.46, -0.02, 0.12],
+  20: [0.46, -0.02, 0.12],
+  23: [-0.12, 0, 0],
+  24: [0.12, 0, 0],
+};
+
+// Cartoon line weight. Arms use the same thickness as the spine.
+const STICK = 0.034;
+
+const BONES = [
+  { from: ["lm", 11], to: ["lm", 12], radius: 0.034, stick: STICK },
+  { from: ["lm", 11], to: ["lm", 13], radius: 0.028, stick: STICK },
+  { from: ["lm", 13], to: ["lm", 15], radius: 0.024, stick: STICK },
+  { from: ["lm", 15], to: ["lm", 19], radius: 0.016, stick: STICK },
+  { from: ["lm", 12], to: ["lm", 14], radius: 0.028, stick: STICK },
+  { from: ["lm", 14], to: ["lm", 16], radius: 0.024, stick: STICK },
+  { from: ["lm", 16], to: ["lm", 20], radius: 0.016, stick: STICK },
+  { from: ["lm", 11], to: ["lm", 23], radius: 0.03, stick: STICK, debugOnly: true },
+  { from: ["lm", 12], to: ["lm", 24], radius: 0.03, stick: STICK, debugOnly: true },
+  { from: ["lm", 23], to: ["lm", 24], radius: 0.032, stick: STICK, debugOnly: true },
+  { from: ["ex", "shoulder"], to: ["ex", "hip"], radius: 0.04, stick: STICK },
+  { from: ["ex", "shoulder"], to: ["ex", "neck"], radius: 0.026, stick: STICK },
+];
+
+const JOINTS = [11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
+
+function idleVector(index, time, target) {
+  const base = IDLE[index];
+  target.set(base[0], base[1], base[2]);
+  // Vertical bob while nobody is tracked. Not a heading.
+  if (index < 23) target.y += Math.sin(time * 1.5) * 0.012;
+  return target;
+}
+
+export function createStickFigure() {
+  const root = new THREE.Group();
+  root.name = "stick-upper-body";
+  // World landmarks are centered on the hips. Lift the waist to standing height.
+  root.position.y = 0.95;
+
+  const limbMaterial = new THREE.MeshStandardMaterial({ color: 0xf3ecdf, roughness: 0.55 });
+  const jointMaterial = new THREE.MeshStandardMaterial({ color: 0xe24a2a, roughness: 0.45 });
+  const inkMaterial = new THREE.MeshBasicMaterial({ color: 0x161616 });
+  const faceMaterial = new THREE.MeshBasicMaterial({ color: 0xfffdf8 });
+  const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+  const jointGeo = new THREE.SphereGeometry(1, 14, 10);
+
+  const points = USED.map(() => new THREE.Vector3());
+  const pointIndex = new Map(USED.map((id, i) => [id, i]));
+  const targets = USED.map(() => new THREE.Vector3());
+  const tracked = new Set();
+
+  const extra = {
+    shoulder: new THREE.Vector3(),
+    hip: new THREE.Vector3(),
+    ear: new THREE.Vector3(),
+    neck: new THREE.Vector3(),
+  };
+
+  const endpoint = (ref) => (ref[0] === "lm" ? points[pointIndex.get(ref[1])] : extra[ref[1]]);
+
+  const bones = BONES.map((bone) => {
+    const mesh = new THREE.Mesh(limbGeo, limbMaterial);
+    mesh.castShadow = false;
+    root.add(mesh);
+    return { ...bone, mesh };
+  });
+
+  const joints = JOINTS.map((id) => {
+    const mesh = new THREE.Mesh(jointGeo, jointMaterial);
+    const radius = id === 19 || id === 20 ? 0.02 : 0.032;
+    mesh.scale.setScalar(radius);
+    root.add(mesh);
+    return { id, mesh };
+  });
+
+  // Same radius as the sticks, so a bend reads as one rounded line instead of two cut ends.
+  const CAPS = [
+    ["lm", 11], ["lm", 12], ["lm", 13], ["lm", 14],
+    ["lm", 15], ["lm", 16], ["lm", 19], ["lm", 20],
+    ["ex", "shoulder"], ["ex", "hip"],
+  ];
+  const capGeo = new THREE.SphereGeometry(1, 16, 12);
+  const caps = CAPS.map((at) => {
+    const mesh = new THREE.Mesh(capGeo, inkMaterial);
+    mesh.visible = false;
+    root.add(mesh);
+    return { at, mesh };
+  });
+
+  const head = new THREE.Group();
+  const headPivot = new THREE.Group();
+
+  const debugHead = new THREE.Group();
+  debugHead.name = "debug-head";
+  const skull = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 20, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf7f1e5, roughness: 0.6 }),
+  );
+  // Local +Z is the face. faceAxes() is what turns that into stage space.
+  const noseNub = new THREE.Mesh(
+    new THREE.SphereGeometry(0.2, 12, 10),
+    jointMaterial,
+  );
+  noseNub.name = "nose-nub";
+  noseNub.position.set(0, -0.05, 1.15);
+  debugHead.add(skull, noseNub);
+
+  const cartoonHead = new THREE.Group();
+  cartoonHead.name = "cartoon-head";
+  // BackSide so the ink shell only shows as a rim. A front-facing shell
+  // would sit closer to the camera than the white face and hide it.
+  const outline = new THREE.Mesh(
+    new THREE.SphereGeometry(1.08, 24, 18),
+    new THREE.MeshBasicMaterial({ color: 0x161616, side: THREE.BackSide }),
+  );
+  const face = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), faceMaterial);
+  const eyeGeo = new THREE.SphereGeometry(0.16, 20, 16);
+  const eyeLeft = new THREE.Mesh(eyeGeo, inkMaterial);
+  const eyeRight = new THREE.Mesh(eyeGeo, inkMaterial);
+  eyeLeft.name = "eye-left";
+  eyeRight.name = "eye-right";
+  // Local +X is the figure's right, so the figure's left eye sits at −X.
+  // Centers sit just outside the white sphere so the eyes are not buried in it.
+  eyeLeft.position.set(-0.22, 0.22, 0.98);
+  eyeRight.position.set(0.22, 0.22, 0.98);
+  // Taller than wide. Local +Y is up on the face.
+  eyeLeft.scale.set(0.62, 1.45, 0.75);
+  eyeRight.scale.set(0.62, 1.45, 0.75);
+  // White covers in the eye's own space. They sit in front of the oval and
+  // match the face, so the black reads as cut. Blink scales them with the eye.
+  const coverMat = new THREE.MeshBasicMaterial({ color: 0xfffdf8 });
+  // Deep enough to start inside the face sphere and come out through the eye.
+  // A thin plate at z 0.22 sat entirely in front of the sphere, so it never cut it.
+  const browGeo = new THREE.BoxGeometry(0.46, 0.2, 0.48);
+  const underGeo = new THREE.BoxGeometry(0.46, 0.16, 0.48);
+  function cover(eye, geo, name, y, rotZ) {
+    const mesh = new THREE.Mesh(geo, coverMat);
+    mesh.name = name;
+    mesh.position.set(0, y, -0.06);
+    mesh.rotation.z = rotZ;
+    mesh.visible = false;
+    eye.add(mesh);
+    return mesh;
+  }
+  const browLeft = cover(eyeLeft, browGeo, "brow-left", 0.155, -0.34);
+  const browRight = cover(eyeRight, browGeo, "brow-right", 0.155, 0.34);
+  const underLeft = cover(eyeLeft, underGeo, "under-left", -0.12, 0);
+  const underRight = cover(eyeRight, underGeo, "under-right", -0.12, 0);
+  // Shallow smile, centered on the mesh origin so a negative Y scale turns it into a frown.
+  // The middle sits below the corners. The mesh itself is placed on the face.
+  const smile = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.34, 0.06, 0.94),
+    new THREE.Vector3(-0.16, -0.02, 0.98),
+    new THREE.Vector3(0, -0.06, 1.02),
+    new THREE.Vector3(0.16, -0.02, 0.98),
+    new THREE.Vector3(0.34, 0.06, 0.94),
+  ]);
+  const mouth = new THREE.Mesh(new THREE.TubeGeometry(smile, 24, 0.04, 6, false), inkMaterial);
+  mouth.name = "mouth";
+  mouth.position.set(0, -0.32, 0);
+  // Angry uses its own bar. Scaling the smile tube to a flat line also crushes
+  // the stroke, so the mouth disappeared.
+  const mouthLine = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.06), inkMaterial);
+  mouthLine.name = "mouth-line";
+  mouthLine.position.set(0, -0.34, 1.02);
+  mouthLine.visible = false;
+  // A ring in the face plane (local XY). Its height grows while the mic hears speech.
+  const openMouth = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.038, 8, 28), inkMaterial);
+  openMouth.name = "mouth-open";
+  openMouth.position.set(0, -0.32, 1.02);
+  openMouth.visible = false;
+  // Fills the hole in the ring. The ring radius is 0.22 and the tube is 0.038 thick,
+  // so a disc of radius 0.2 tucks under the outline.
+  const mouthFill = new THREE.Mesh(new THREE.CircleGeometry(0.2, 28), inkMaterial);
+  mouthFill.name = "mouth-fill";
+  mouthFill.position.z = -0.01;
+  openMouth.add(mouthFill);
+  cartoonHead.add(outline, face, eyeLeft, eyeRight, mouth, mouthLine, openMouth);
+
+  headPivot.add(debugHead, cartoonHead);
+  head.add(headPivot);
+  root.add(head);
+
+  let style = "cartoon";
+
+  function setStyle(next) {
+    style = next === "debug" ? "debug" : "cartoon";
+    const cartoon = style === "cartoon";
+    for (const bone of bones) bone.mesh.material = cartoon ? inkMaterial : limbMaterial;
+    debugHead.visible = !cartoon;
+    cartoonHead.visible = cartoon;
+    for (const joint of joints) joint.mesh.visible = !cartoon;
+    for (const cap of caps) cap.mesh.visible = cartoon;
+  }
+
+  const signs = { ...DEFAULT_SIGNS };
+  const scratch = {
+    delta: new THREE.Vector3(),
+    up: new THREE.Vector3(0, 1, 0),
+    idle: new THREE.Vector3(),
+    hand: new THREE.Vector3(),
+    x: new THREE.Vector3(),
+    y: new THREE.Vector3(),
+    z: new THREE.Vector3(),
+    basis: new THREE.Matrix4(),
+    aim: new THREE.Quaternion(),
+  };
+  let headRadius = 0.11;
+  let flap = 0;
+
+  // Eyes stay upright ovals. Blink multiplies eyeY. Angry and happy do not
+  // rotate the oval: a white brow or a white piece under the eye covers it.
+  const LOOKS = {
+    neutral: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.22, mouthX: 1, mouthY: 1, open: 0, brows: false, unders: false },
+    happy: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.23, mouthX: 1.12, mouthY: 1.75, open: 0, brows: false, unders: true },
+    sad: { eyeX: 0.6, eyeY: 1.4, tilt: 0, eyeLift: 0.14, mouthX: 0.95, mouthY: -1.15, open: 0, brows: false, unders: false },
+    angry: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.22, mouthX: 1, mouthY: 1, open: 0, brows: true, unders: false, line: true },
+    surprised: { eyeX: 0.68, eyeY: 2.05, tilt: 0, eyeLift: 0.28, mouthX: 1, mouthY: 1, open: 0.36, brows: false, unders: false },
+  };
+
+  function updateFace(state) {
+    const dt = Math.min(Math.max(state.dt ?? 0.016, 0), 0.05);
+    const look = LOOKS[state.expression] || LOOKS.neutral;
+    const alpha = state.snap ? 1 : 1 - Math.exp(-12 * dt);
+    const damp = (current, target) => current + (target - current) * alpha;
+    const blink = Math.min(Math.max(state.blink ?? 0, 0), 1);
+    const eyeY = look.eyeY * Math.max(0.08, 1 - blink);
+    eyeLeft.scale.x = damp(eyeLeft.scale.x, look.eyeX);
+    eyeRight.scale.x = damp(eyeRight.scale.x, look.eyeX);
+    eyeLeft.scale.y = damp(eyeLeft.scale.y, eyeY);
+    eyeRight.scale.y = damp(eyeRight.scale.y, eyeY);
+    eyeLeft.scale.z = 0.75;
+    eyeRight.scale.z = 0.75;
+    eyeLeft.rotation.z = damp(eyeLeft.rotation.z, look.tilt);
+    eyeRight.rotation.z = damp(eyeRight.rotation.z, -look.tilt);
+    eyeLeft.position.y = damp(eyeLeft.position.y, look.eyeLift);
+    eyeRight.position.y = damp(eyeRight.position.y, look.eyeLift);
+    browLeft.visible = look.brows;
+    browRight.visible = look.brows;
+    underLeft.visible = look.unders;
+    underRight.visible = look.unders;
+
+    if (state.talking) flap = Math.abs(Math.sin((state.time ?? 0) * 12));
+    else if (state.snap) flap = 0;
+    else flap += (0 - flap) * (1 - Math.exp(-18 * dt));
+
+    // Speech owns the mouth. Otherwise surprise holds a small open mouth,
+    // and the other labels reshape the smile line.
+    if (flap > 0.08) {
+      mouth.visible = false;
+      mouthLine.visible = false;
+      openMouth.visible = true;
+      openMouth.scale.set(1.15, 0.22 + flap * 0.5, 1);
+    } else if (look.open > 0) {
+      mouth.visible = false;
+      mouthLine.visible = false;
+      openMouth.visible = true;
+      openMouth.scale.set(1.05, look.open, 1);
+    } else if (look.line) {
+      openMouth.visible = false;
+      mouth.visible = false;
+      mouthLine.visible = true;
+    } else {
+      openMouth.visible = false;
+      mouthLine.visible = false;
+      mouth.visible = true;
+      mouth.scale.x = damp(mouth.scale.x, look.mouthX);
+      mouth.scale.y = damp(mouth.scale.y, look.mouthY);
+    }
+  }
+
+  function point(id) {
+    return points[pointIndex.get(id)];
+  }
+
+  function placeBone(bone) {
+    // Cartoon keeps one spine. Side lines and the hip bar stay on the debug rig.
+    if (style === "cartoon" && bone.debugOnly) {
+      bone.mesh.visible = false;
+      return;
+    }
+    const a = endpoint(bone.from);
+    const b = endpoint(bone.to);
+    const delta = scratch.delta.subVectors(b, a);
+    const len = delta.length();
+    if (len < 0.02 || len > 2.2) {
+      bone.mesh.visible = false;
+      return;
+    }
+    bone.mesh.visible = true;
+    bone.mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    const radius = style === "cartoon" ? bone.stick : bone.radius;
+    bone.mesh.scale.set(radius, len, radius);
+    delta.multiplyScalar(1 / len);
+    if (scratch.up.dot(delta) < -0.999) bone.mesh.quaternion.set(1, 0, 0, 0);
+    else bone.mesh.quaternion.setFromUnitVectors(scratch.up, delta);
+  }
+
+  function update(state) {
+    const dt = Math.min(Math.max(state.dt ?? 0.016, 0), 0.05);
+    const follow = 1 - Math.exp(-THREE.MathUtils.lerp(18, 4, state.smoothing ?? 0.35) * dt);
+    const world = state.worldLandmarks;
+    tracked.clear();
+
+    if (world && world.length >= 25) {
+      const nextSigns = deriveSigns(world, signs);
+      signs.xSign = nextSigns.xSign;
+      signs.ySign = nextSigns.ySign;
+      signs.zSign = nextSigns.zSign;
+      signs.locked = nextSigns.locked;
+    }
+
+    for (let i = 0; i < USED.length; i += 1) {
+      const id = USED[i];
+      const landmark = world && world[id];
+      const target = targets[i];
+      if (landmark && (landmark.visibility ?? 1) > 0.45 && signs.locked) {
+        const stage = mapToStage(landmark, signs, state.mirror !== false);
+        target.set(stage.x, stage.y, stage.z);
+        tracked.add(id);
+      } else {
+        idleVector(id, state.time ?? 0, target);
+      }
+      points[i].lerp(target, state.snap ? 1 : follow);
+    }
+
+    // A missed hand stays on the forearm instead of falling back to the rest pose.
+    for (const [indexId, wristId, elbowId] of [[19, 15, 13], [20, 16, 14]]) {
+      if (tracked.has(indexId) || !tracked.has(wristId) || !tracked.has(elbowId)) continue;
+      const index = targets[pointIndex.get(indexId)];
+      const wrist = points[pointIndex.get(wristId)];
+      const elbow = points[pointIndex.get(elbowId)];
+      scratch.hand.subVectors(wrist, elbow);
+      if (scratch.hand.lengthSq() < 1e-6) continue;
+      scratch.hand.normalize().multiplyScalar(0.1);
+      index.copy(wrist).add(scratch.hand);
+      point(indexId).lerp(index, state.snap ? 1 : follow);
+    }
+
+    extra.shoulder.copy(point(11)).add(point(12)).multiplyScalar(0.5);
+    extra.hip.copy(point(23)).add(point(24)).multiplyScalar(0.5);
+    extra.ear.copy(point(7)).add(point(8)).multiplyScalar(0.5);
+
+    const earSpan = point(7).distanceTo(point(8));
+    const radius = THREE.MathUtils.clamp(earSpan * 0.95, 0.11, 0.175);
+    headRadius = THREE.MathUtils.lerp(headRadius, radius, state.snap ? 1 : follow);
+    headPivot.scale.setScalar(headRadius);
+
+    // The neck runs from the shoulders to the underside of the head. If the
+    // head would cover that gap, lift it along the shoulder-to-ear line.
+    const away = scratch.delta.subVectors(extra.ear, extra.shoulder);
+    const neckSpan = away.length();
+    const neckGap = 0.1;
+    if (neckSpan > 1e-4) {
+      away.multiplyScalar(1 / neckSpan);
+      const centerDist = Math.max(neckSpan, headRadius + neckGap);
+      head.position.copy(extra.shoulder).addScaledVector(away, centerDist);
+      extra.neck.copy(head.position).addScaledVector(away, -headRadius);
+    } else {
+      head.position.copy(extra.ear);
+      extra.neck.copy(extra.shoulder);
+    }
+
+    for (const bone of bones) placeBone(bone);
+    for (const joint of joints) {
+      joint.mesh.position.copy(point(joint.id));
+      joint.mesh.visible = style === "debug";
+    }
+    for (const cap of caps) {
+      cap.mesh.visible = style === "cartoon";
+      cap.mesh.position.copy(endpoint(cap.at));
+      cap.mesh.scale.setScalar(STICK);
+    }
+    debugHead.visible = style === "debug";
+    cartoonHead.visible = style === "cartoon";
+
+    const axes = faceAxes(
+      [point(7).x, point(7).y, point(7).z],
+      [point(8).x, point(8).y, point(8).z],
+      [point(0).x, point(0).y, point(0).z],
+    );
+    if (axes) {
+      scratch.x.set(axes.right[0], axes.right[1], axes.right[2]);
+      scratch.y.set(axes.up[0], axes.up[1], axes.up[2]);
+      scratch.z.set(axes.face[0], axes.face[1], axes.face[2]);
+      scratch.basis.makeBasis(scratch.x, scratch.y, scratch.z);
+      scratch.aim.setFromRotationMatrix(scratch.basis);
+      if (state.snap) head.quaternion.copy(scratch.aim);
+      else head.quaternion.slerp(scratch.aim, follow);
+    }
+
+    updateFace(state);
+    root.updateMatrixWorld(true);
+  }
+
+  setStyle("cartoon");
+  // Seed the rest pose so the first painted frame is a person, not a dot.
+  update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true });
+
+  return { root, update, setStyle, bones, joints, caps, points, pointIndex, head, noseNub, extra };
+}
+
+export function runRigSelfTest() {
+  const errors = [];
+  const check = (ok, message) => {
+    if (!ok) errors.push(message);
+  };
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 20);
+  camera.position.set(0, 1.2, 2);
+  camera.lookAt(0, 1.2, 0);
+  camera.updateMatrixWorld(true);
+  const forward = new THREE.Vector3();
+  camera.getWorldDirection(forward);
+  const screenRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  check(forward.z < -0.9, `default camera does not look toward −Z (${forward.z.toFixed(2)})`);
+  check(screenRight.x > 0.9, `screen right is not +X with the camera on +Z (${screenRight.x.toFixed(2)})`);
+
+  const figure = createStickFigure();
+  const lm = (x, y, z) => ({ x, y, z, visibility: 1 });
+  const hidden = () => ({ x: 0, y: 0, z: 0, visibility: 0 });
+  const world = Array.from({ length: 33 }, hidden);
+  // Nose is mostly to the figure's right, slightly toward the camera,
+  // so a head stuck on identity (+Z) fails the nub check below.
+  world[0] = lm(0.12, 0.6, 0.04);
+  world[7] = lm(-0.0253, 0.6, 0.0759);
+  world[8] = lm(0.0253, 0.6, -0.0759);
+  world[11] = lm(-0.2, 0.4, 0);
+  world[12] = lm(0.2, 0.4, 0);
+  world[13] = lm(-0.35, 0.2, 0);
+  world[14] = lm(0.35, 0.2, 0);
+  world[15] = lm(-0.42, 0.05, 0);
+  world[16] = lm(0.42, 0.05, 0);
+  world[23] = lm(-0.1, 0, 0);
+  world[24] = lm(0.1, 0, 0);
+
+  for (let i = 0; i < 50; i += 1) {
+    figure.update({ worldLandmarks: world, mirror: true, smoothing: 0, time: 0, dt: 0.05, snap: true });
+  }
+
+  const at = (id) => figure.points[figure.pointIndex.get(id)];
+  check(at(11).x < at(12).x, "rig placed the person's left shoulder on the right");
+  check(at(0).y > at(11).y, "rig placed the nose below the shoulders");
+  check(at(0).z > at(11).z, "rig placed the nose behind the shoulders");
+
+  const upperArm = figure.bones.find((bone) => bone.from[1] === 11 && bone.to[1] === 13);
+  const boneDir = new THREE.Vector3(0, 1, 0).applyQuaternion(upperArm.mesh.quaternion);
+  const expected = at(13).clone().sub(at(11)).normalize();
+  check(boneDir.dot(expected) > 0.99, `upper arm cylinder does not follow the joints (${boneDir.dot(expected).toFixed(2)})`);
+
+  const earMid = at(7).clone().add(at(8)).multiplyScalar(0.5);
+  const oracle = at(0).clone().sub(earMid).normalize();
+  const nubWorld = new THREE.Vector3();
+  const headWorld = new THREE.Vector3();
+  figure.noseNub.getWorldPosition(nubWorld);
+  figure.head.getWorldPosition(headWorld);
+  const nubDir = nubWorld.sub(headWorld).normalize();
+  const facing = nubDir.dot(oracle);
+  check(facing > 0.75, `nose nub does not point at the nose landmark (${facing.toFixed(2)})`);
+
+  const eye = figure.head.getObjectByName("eye-left");
+  const mouthMesh = figure.head.getObjectByName("mouth");
+  check(eye && eye.position.z > 0.8 && eye.position.x < 0, "cartoon eye is not on the left of the face");
+  check(eye.scale.y > eye.scale.x * 1.5, "eyes are not vertical ovals");
+  const mouthPos = mouthMesh.geometry.attributes.position;
+  let centerY = Infinity;
+  let cornerY = -Infinity;
+  for (let i = 0; i < mouthPos.count; i += 1) {
+    const x = mouthPos.getX(i);
+    const y = mouthPos.getY(i);
+    if (Math.abs(x) < 0.08) centerY = Math.min(centerY, y);
+    if (Math.abs(x) > 0.28) cornerY = Math.max(cornerY, y);
+  }
+  check(centerY < cornerY - 0.08, `mouth is not a smile (center ${centerY.toFixed(2)}, corners ${cornerY.toFixed(2)})`);
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 0.05, snap: true, talking: false });
+  check(figure.head.getObjectByName("mouth").visible === true, "rest mouth is hidden");
+  // sin(12 * π/24) = sin(π/2) = 1, so this frame is fully open.
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: Math.PI / 24, dt: 0.05, snap: true, talking: true });
+  const openMouth = figure.head.getObjectByName("mouth-open");
+  check(openMouth && openMouth.visible && openMouth.scale.y > 0.55 && openMouth.scale.y < 0.95, "speaking mouth opens the wrong amount");
+  check(openMouth.getObjectByName("mouth-fill") instanceof THREE.Mesh, "open mouth has no black fill");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false });
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "sad" });
+  check(Math.abs(eye.rotation.z) < 0.08, "sad eyes are tilted");
+  check(eye.scale.y > eye.scale.x, "sad eyes are not still vertical ovals");
+  check(mouthMesh.visible === true && mouthMesh.scale.y < 0, "sad mouth is not a frown");
+  check(figure.head.getObjectByName("brow-left").visible === false, "sad is drawing angry brows");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "angry" });
+  check(eye.scale.y > eye.scale.x * 1.5, "angry eyes lost the vertical oval");
+  check(Math.abs(eye.rotation.z) < 0.08, "angry eyes are rotated instead of cut");
+  check(figure.head.getObjectByName("brow-left").visible === true, "angry brows are missing");
+  check(figure.head.getObjectByName("under-left").visible === false, "angry is covering the bottom of the eyes");
+  const mouthLine = figure.head.getObjectByName("mouth-line");
+  const brow = figure.head.getObjectByName("brow-left");
+  const browDepth = brow.geometry.parameters.depth;
+  check(brow.position.z - browDepth / 2 < -0.2, "angry brow does not reach into the face");
+  check(brow.position.z + browDepth / 2 > 0.15, "angry brow does not cover the front of the eye");
+  check(mouthLine.visible === true && mouthMesh.visible === false, "angry mouth is not the straight bar");
+  check(mouthLine.geometry.parameters.width > 0.6, "angry mouth shrank");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "happy" });
+  check(eye.scale.y > eye.scale.x * 1.5, "happy eyes are not vertical ovals");
+  check(figure.head.getObjectByName("under-left").visible === true, "happy eyes are not cut from below");
+  check(figure.head.getObjectByName("brow-left").visible === false, "happy is drawing angry brows");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "surprised" });
+  check(eye.scale.y > 1.8 && eye.scale.x < 0.9, "surprised eyes did not get taller");
+  check(figure.head.getObjectByName("brow-left").visible === false, "surprised eyes are still cut");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "neutral", blink: 1 });
+  check(eye.scale.y < 0.25, "closed eyes do not shrink");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "surprised" });
+  check(openMouth.visible && openMouth.scale.y < 0.55, "surprise does not hold a small open mouth");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: Math.PI / 24, dt: 1, snap: true, talking: true, expression: "surprised" });
+  check(openMouth.scale.y > 0.55, "speech did not take the mouth back from surprise");
+  figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "neutral" });
+  const side = figure.bones.find((bone) => bone.from[1] === 11 && bone.to[1] === 23);
+  const hipBar = figure.bones.find((bone) => bone.from[1] === 23 && bone.to[1] === 24);
+  const spine = figure.bones.find((bone) => bone.to[1] === "hip");
+  check(side && side.mesh.visible === false, "cartoon rig is still drawing the side torso");
+  check(hipBar && hipBar.mesh.visible === false, "cartoon rig is still drawing the hip bar");
+  check(upperArm.stick === spine.stick, "cartoon arm thickness does not match the body");
+  check(figure.extra.neck.distanceTo(figure.extra.shoulder) > 0.08, "neck collapsed into the head");
+  const elbowCap = figure.caps.find((cap) => cap.at[1] === 13);
+  check(elbowCap && elbowCap.mesh.visible && Math.abs(elbowCap.mesh.scale.x - upperArm.stick) < 1e-4, "cartoon bends are not capped");
+  check(figure.joints[0].mesh.visible === false, "cartoon rig is showing debug joints");
+  check(Math.abs(upperArm.mesh.scale.x - upperArm.stick) < 1e-4, "cartoon arm is not using the stick thickness");
+
+  figure.setStyle("debug");
+  figure.update({ worldLandmarks: world, mirror: true, smoothing: 0, time: 0, dt: 0.05, snap: true });
+  check(side.mesh.visible === true, "debug rig lost the side torso");
+  check(hipBar.mesh.visible === true, "debug rig lost the hip bar");
+  check(elbowCap.mesh.visible === false, "debug rig is showing the cartoon joint caps");
+  check(figure.joints[0].mesh.visible === true, "debug rig hid the joints");
+  check(figure.head.getObjectByName("debug-head").visible === true, "debug rig hid the joint head");
+  check(figure.head.getObjectByName("cartoon-head").visible === false, "debug rig is still showing the cartoon face");
+  check(Math.abs(upperArm.mesh.scale.x - upperArm.radius) < 1e-4, "debug arm lost its thickness");
+
+  return errors;
+}

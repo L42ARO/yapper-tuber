@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stick Stage</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header>
+    <h1>Stick Stage</h1>
+    <p>Upper body only. Cartoon stick figure, or the debug rig.</p>
+  </header>
+  <div class="layout">
+    <section class="pose-pane">
+      <div class="pane-label">Pose</div>
+      <div class="camera-wrap" id="camera-wrap">
+        <video id="cam" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="camera-placeholder">Camera is off</div>
+      </div>
+      <div class="controls">
+        <button id="start" type="button" disabled>Start camera</button>
+        <label><input id="mirror" type="checkbox" checked /> Mirror</label>
+        <label>Rig
+          <select id="rig">
+            <option value="cartoon" selected>Cartoon</option>
+            <option value="debug">Debug</option>
+          </select>
+        </label>
+        <label class="smooth">Smoothing <input id="smooth" type="range" min="0" max="100" value="40" /></label>
+      </div>
+      <p id="status">Loading the pose model…</p>
+      <p id="talk" class="hint"></p>
+      <p id="selftest" class="selftest"></p>
+      <p class="hint">The face model sets the eyes, and the mouth when you are quiet. Speech still opens and closes the mouth. Drag the rig to orbit.</p>
+    </section>
+    <section class="stage-pane">
+      <div class="pane-label overlay-label">Rig</div>
+      <canvas id="stage"></canvas>
+    </section>
+  </div>
+  <script>
+    if (location.protocol === "file:") {
+      document.addEventListener("DOMContentLoaded", () => {
+        const status = document.getElementById("status");
+        status.textContent = "Open this folder through a local server. From the project folder: python -m http.server 8765";
+      });
+    }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
