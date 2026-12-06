@@ -28,8 +28,8 @@ Requires Node.js and OpenSSL. The script generates a local HTTPS certificate in
 `.lan/` on first use and starts the server on all IPv4 interfaces, port 8765.
 Only the app's HTML, CSS, and JavaScript are served.
 
-Open `https://192.168.1.4:8765` on a device connected to the same Wi-Fi (use the
-PC's current Wi-Fi address if it changes). Accept the local certificate warning
+Open `https://<PC's Wi-Fi IP>:8765` on a device connected to the same Wi-Fi (the
+server prints its network addresses when it starts). Accept the local certificate warning
 and allow camera and microphone access, then press **Start camera**. Some devices
 require trusting the certificate before camera access works. HTTPS is required
 for camera/microphone access away from localhost. Each device runs its own avatar
@@ -54,9 +54,9 @@ only tab in that window: a tab behind another tab is still paused.
 
 ## Access through Tailscale
 
-With the app server running, Tailscale Serve provides private HTTPS access at:
-
-https://<machine-name>.<tailnet-name>.ts.net:8765/
+With the app server running, Tailscale Serve provides private HTTPS access at
+`https://<machine-name>.<tailnet-name>.ts.net:8765/` (shown by
+`tailscale serve status`).
 
 Connect the other device to this tailnet and allow camera/microphone access in
 its browser. Tailnet access rules still apply. The host PC must stay awake with
