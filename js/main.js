@@ -787,7 +787,7 @@ function speak(text, onEvent = () => {}) {
 
 // Link to yapper.exe: it sends lines typed in its overlay, and hears back when
 // the voice starts and stops. Retries quietly, so the page also works when
-// served by serve-lan.mjs, which has no /ws.
+// opened without yapper.exe, which is what serves /ws.
 // The button turns the link off and on. Off is remembered, so a page that
 // should ignore the overlay stays off after a refresh.
 const hostButton = document.querySelector("#host-toggle");

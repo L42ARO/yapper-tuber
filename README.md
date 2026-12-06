@@ -1,13 +1,27 @@
 # YAPPER
 
+<p align="center">
+  <img src="media/banner.png" alt="YAPPER: Your Artificial Persona with Pose Estimation and Rambling" width="100%" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/JavaScript-ES_modules-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript ES modules" />
+  <img src="https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2021" />
+  <img src="https://img.shields.io/badge/Three.js-0.170-000000?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js 0.170" />
+  <img src="https://img.shields.io/badge/MediaPipe-Holistic_1.2.3-0097A7?style=for-the-badge&logo=mediapipe&logoColor=white" alt="MediaPipe Holistic 1.2.3" />
+  <img src="https://img.shields.io/badge/Web_Speech_API-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web Speech API" />
+  <img src="https://img.shields.io/badge/egui-0.31-2B2B2B?style=for-the-badge&logo=rust&logoColor=white" alt="egui 0.31" />
+  <img src="https://img.shields.io/badge/axum-0.8-5C3A21?style=for-the-badge&logo=rust&logoColor=white" alt="axum 0.8" />
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Platform: Windows" />
+</p>
+
 **Y**our **A**rtificial **P**ersona with **P**ose **E**stimation and **R**ambling:
 a custom browser avatar with pose, hand, face, and microphone tracking.
 
 ## YAPPER host (yapper.exe)
 
-`yapper/` is a Rust program that replaces `start-lan.ps1`. It serves the page on
-`https://localhost:8765` (and the LAN address, with the same `.lan` certificate)
-and shows a small always-on-top overlay:
+`yapper/` is a Rust program that serves the page on `https://localhost:8765`
+(and the LAN address) and shows a small always-on-top overlay:
 
 - Type a line and press Enter: every open YAPPER page speaks it with the
   browser's voice and shows it in a speech bubble over the rig's head.
@@ -17,19 +31,18 @@ and shows a small always-on-top overlay:
 - Drag the overlay by its title row. **×** quits it and stops the server.
 
 Run `powershell -ExecutionPolicy Bypass -File .\yapper.ps1`: it builds
-`yapper\target\release\yapper.exe` when needed and starts it. Stop `serve-lan.mjs` first: both use port
-8765. Chrome only lets a page speak after you click in it once, so click the
-YAPPER page (for example **Start camera**) before sending lines.
+`yapper\target\release\yapper.exe` when needed and starts it. Chrome only lets a page speak after you click in it
+once, so click the YAPPER page (for example **Start camera**) before sending
+lines.
 
 ## Run on the local network
 
-Run `powershell -ExecutionPolicy Bypass -File .\start-lan.ps1` from this folder.
-Requires Node.js and OpenSSL. The script generates a local HTTPS certificate in
-`.lan/` on first use and starts the server on all IPv4 interfaces, port 8765.
-Only the app's HTML, CSS, and JavaScript are served.
+`yapper.exe` listens on all IPv4 interfaces, port 8765, and makes a local HTTPS
+certificate in `.lan/` on first run. Only the app's HTML, CSS, and JavaScript
+are served.
 
-Open `https://<PC's Wi-Fi IP>:8765` on a device connected to the same Wi-Fi (the
-server prints its network addresses when it starts). Accept the local certificate warning
+Open `https://<PC's Wi-Fi IP>:8765` on a device connected to the same Wi-Fi
+(`ipconfig` shows the PC's address). Accept the local certificate warning
 and allow camera and microphone access, then press **Start camera**. Some devices
 require trusting the certificate before camera access works. HTTPS is required
 for camera/microphone access away from localhost. Each device runs its own avatar
@@ -39,8 +52,7 @@ Internet access is needed to load Three.js, MediaPipe, and the tracking model.
 Keep the host PC awake. If Windows Firewall blocks access, allow inbound TCP
 8765 from the local subnet. No router port forwarding is needed.
 
-Stop the foreground server with Ctrl+C. If started in the background, find the
-process listening on port 8765 and stop that process. Delete `.lan/cert.pem` and
+The server stops when you quit the overlay with **×**. Delete `.lan/cert.pem` and
 `.lan/key.pem` together to regenerate the certificate after an address change.
 
 ## Keep it running in the background

@@ -1,6 +1,6 @@
 //! HTTPS server for the page plus a WebSocket hub at /ws.
 //!
-//! Only the app's own files are served, the same list serve-lan.mjs used.
+//! Only the app's own files are served.
 //! Messages to pages: {"type":"say","id":N,"text":"..."}.
 //! Messages from pages: {"type":"started"|"ended"|"failed","id":N}.
 
@@ -55,7 +55,7 @@ async fn serve(shared: Arc<Shared>, root: PathBuf, port: u16) -> Result<(), Stri
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     // Bind first so a port already in use is reported, not just logged.
     let listener = std::net::TcpListener::bind(addr)
-        .map_err(|e| format!("port {port} is busy ({e}). Is serve-lan.mjs still running?"))?;
+        .map_err(|e| format!("port {port} is busy ({e}). Is YAPPER already running?"))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     shared.set_server(format!("Serving https://localhost:{port}"));
     axum_server::from_tcp_rustls(listener, tls)
@@ -64,7 +64,7 @@ async fn serve(shared: Arc<Shared>, root: PathBuf, port: u16) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
-/// Reuse the certificate start-lan.ps1 made, or make one the same way.
+/// Reuse the certificate in .lan, or make one there on first run.
 fn ensure_certificate(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     let dir = root.join(".lan");
     let cert = dir.join("cert.pem");
