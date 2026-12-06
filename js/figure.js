@@ -78,6 +78,68 @@ const HAND_REST = [
   [-0.036, -0.07, 0.013],
 ];
 
+// Headphones, in the cartoon head's local space: the face is a unit sphere,
+// +X is the figure's right, +Y up, +Z the face. Layered like the head: light
+// gray, a black ink outline, then the white outline outside that.
+//
+// The outlines are not the inside-faces trick the body uses: that copy sits
+// behind the part, so wherever the headphones lie on the face it was buried in
+// the head (the gray ran straight into the white, and white shells smeared
+// over the face). Instead each outline is a fatter copy showing its front
+// faces, drawn after the rest of the rig without writing depth, widest first:
+// white, then black, then the gray on top. Only the margins around the gray
+// stay visible, over the face too, and touching parts merge with no inner lines.
+const PHONES_GRAY = 0xc2c2c2;
+const PHONES_INK = 0.06; // local units; the head's own ink ring is 0.08
+const PHONES_RIM = 0.08; // about OUTLINE at a typical head size
+const BAND_RADIUS = 1.12; // just outside the head's ink ring (1.08)
+const BAND_TUBE = 0.075;
+const CUP = { x: 1.06, radius: 0.34, depth: 0.3 };
+// The band stops at the top of each cup rather than running into its middle.
+const BAND_END_Y = 0.24;
+const PHONES_RIM_ORDER = 1;
+const PHONES_INK_ORDER = 2;
+const PHONES_FILL_ORDER = 3;
+
+// rimMaterial is passed in so the Outline toggle can hide it with the body's rim.
+function makeHeadphones(rimMaterial) {
+  const group = new THREE.Group();
+  group.name = "headphones";
+  const fill = new THREE.MeshBasicMaterial({ color: PHONES_GRAY });
+  const ink = new THREE.MeshBasicMaterial({ color: 0x161616, depthWrite: false });
+  const layers = [
+    { grow: 0, material: fill, order: PHONES_FILL_ORDER, suffix: "" },
+    { grow: PHONES_INK, material: ink, order: PHONES_INK_ORDER, suffix: "-ink" },
+    { grow: PHONES_INK + PHONES_RIM, material: rimMaterial, order: PHONES_RIM_ORDER, suffix: "-rim" },
+  ];
+  const start = Math.asin(BAND_END_Y / BAND_RADIUS);
+  for (const { grow, material, order, suffix } of layers) {
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(BAND_RADIUS, BAND_TUBE + grow, 16, 48, Math.PI - 2 * start),
+      material,
+    );
+    band.name = `headphone-band${suffix}`;
+    band.rotation.z = start;
+    band.renderOrder = order;
+    group.add(band);
+  }
+  // Cups: short cylinders on the X axis, partly buried in the head.
+  for (const side of [-1, 1]) {
+    for (const { grow, material, order, suffix } of layers) {
+      const cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(CUP.radius + grow, CUP.radius + grow, CUP.depth + grow * 2, 28),
+        material,
+      );
+      cup.name = suffix ? `headphone-cup${suffix}` : (side < 0 ? "headphone-left" : "headphone-right");
+      cup.rotation.z = Math.PI / 2;
+      cup.position.x = side * CUP.x;
+      cup.renderOrder = order;
+      group.add(cup);
+    }
+  }
+  return group;
+}
+
 function idleVector(index, time, target) {
   const base = IDLE[index];
   target.set(base[0], base[1], base[2]);
@@ -104,6 +166,9 @@ export function createStickFigure() {
   // radius grows (by `extra` world units over `radius`); the length matches
   // and the caps' rims cover the ends.
   const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
+  // The headphones' white rim is drawn differently (see makeHeadphones), so it
+  // has its own material; the Outline toggle shows and hides both.
+  const phonesRimMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, depthWrite: false });
   // Open-ended: closed end discs are wider than the black caps and showed as
   // white seams across the joints. The caps' own rims close the ends.
   const outlineLimbGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
@@ -269,6 +334,7 @@ export function createStickFigure() {
   const headOutline = new THREE.Mesh(outline.geometry, outlineMaterial);
   headOutline.name = "head-outline";
   cartoonHead.add(headOutline);
+  cartoonHead.add(makeHeadphones(phonesRimMaterial));
 
   headPivot.add(debugHead, cartoonHead);
   head.add(headPivot);
@@ -310,11 +376,13 @@ export function createStickFigure() {
     for (const joint of joints) joint.mesh.visible = !cartoon;
     for (const cap of caps) cap.mesh.visible = cartoon;
     outlineMaterial.visible = outlineOn && cartoon;
+    phonesRimMaterial.visible = outlineMaterial.visible;
   }
 
   function setOutline(on) {
     outlineOn = !!on;
     outlineMaterial.visible = outlineOn && style === "cartoon";
+    phonesRimMaterial.visible = outlineMaterial.visible;
   }
 
   const signs = { ...DEFAULT_SIGNS };
@@ -710,12 +778,26 @@ export function runRigSelfTest() {
   check(elbowCap && elbowCap.mesh.visible && Math.abs(elbowCap.mesh.scale.x - upperArm.stick) < 1e-4, "cartoon bends are not capped");
   check(figure.joints[0].mesh.visible === false, "cartoon rig is showing debug joints");
   check(Math.abs(upperArm.mesh.scale.x - upperArm.stick) < 1e-4, "cartoon arm is not using the stick thickness");
+  const phones = figure.head.getObjectByName("headphones");
+  const band = figure.head.getObjectByName("headphone-band");
+  const cupLeft = figure.head.getObjectByName("headphone-left");
+  const cupRight = figure.head.getObjectByName("headphone-right");
+  check(phones && band && cupLeft && cupRight, "headphones are missing");
+  check(cupLeft.position.x < -0.9 && cupRight.position.x > 0.9, "headphone cups are not on the sides of the head");
+  check(band.geometry.parameters.radius > 1.08, "headphone band sits inside the head");
+  const cupInk = figure.head.getObjectByName("headphone-cup-ink");
+  check(cupInk && cupInk.material.depthWrite === false && cupInk.material.side === THREE.FrontSide
+    && cupInk.renderOrder < cupLeft.renderOrder, "headphone ink is not drawn under the gray, so it cannot outline it over the face");
+  const cupRim = figure.head.getObjectByName("headphone-cup-rim");
+  check(cupRim && cupRim.material.depthWrite === false && cupRim.renderOrder < cupInk.renderOrder
+    && cupRim.geometry.parameters.radiusTop > cupInk.geometry.parameters.radiusTop, "headphone white rim is not drawn outside the ink");
   const armRim = upperArm.mesh.getObjectByName("outline");
   check(armRim && armRim.material.side === THREE.BackSide && armRim.scale.x > 1 && armRim.scale.y === 1, "cartoon arm has no outline rim");
   check(elbowCap.mesh.getObjectByName("outline")?.scale.y > 1, "cartoon bends have no outline rim");
   check(figure.outlineMaterial.visible === true, "cartoon outline is hidden");
   figure.setOutline(false);
   check(figure.outlineMaterial.visible === false, "outline did not turn off");
+  check(figure.head.getObjectByName("headphone-cup-rim").material.visible === false, "headphone white rim ignores the Outline toggle");
   figure.setOutline(true);
 
   figure.setStyle("debug");
