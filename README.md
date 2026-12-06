@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <a href="https://yappertuber.netlify.app/">Try the browser demo</a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/JavaScript-ES_modules-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript ES modules" />
   <img src="https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2021" />
   <img src="https://img.shields.io/badge/Three.js-0.170-000000?style=for-the-badge&logo=threedotjs&logoColor=white" alt="Three.js 0.170" />
