@@ -92,7 +92,7 @@ const HAND_REST = [
 const PHONES_GRAY = 0xc2c2c2;
 const PHONES_INK = 0.06; // local units; the head's own ink ring is 0.08
 const PHONES_RIM = 0.08; // about OUTLINE at a typical head size
-const BAND_RADIUS = 1.12; // just outside the head's ink ring (1.08)
+const BAND_RADIUS = 1.0; // on the scalp; see the note on HEAD_RING_ORDER
 const BAND_TUBE = 0.075;
 const CUP = { x: 1.06, radius: 0.34, depth: 0.3 };
 // The band stops at the top of each cup rather than running into its middle.
@@ -100,20 +100,47 @@ const BAND_END_Y = 0.24;
 const PHONES_RIM_ORDER = 1;
 const PHONES_INK_ORDER = 2;
 const PHONES_FILL_ORDER = 3;
+// The band sits on the scalp, and the head's ink ring and white rim are drawn
+// after the headphones, skipping every pixel the band marked in the stencil
+// buffer. When the head turned, the band's far half slid behind the face and
+// the ring at a shallow angle, which cut long thin streaks along it. On the
+// scalp the face hides the same half of the tube all along it (a clean edge),
+// and the ring no longer cuts in. The cups do not mark the stencil, so the
+// ring still hides a far cup behind the head.
+const HEAD_RING_ORDER = 4;
+const PHONES_STENCIL = 1;
 
-// rimMaterial is passed in so the Outline toggle can hide it with the body's rim.
-function makeHeadphones(rimMaterial) {
+function markStencil(material) {
+  material.stencilWrite = true;
+  material.stencilRef = PHONES_STENCIL;
+  material.stencilFunc = THREE.AlwaysStencilFunc;
+  material.stencilZPass = THREE.ReplaceStencilOp;
+  return material;
+}
+
+function skipStencil(material) {
+  material.stencilWrite = true; // turns on the stencil test; nothing is written
+  material.stencilRef = PHONES_STENCIL;
+  material.stencilFunc = THREE.NotEqualStencilFunc;
+  return material;
+}
+
+// The white rim materials are passed in so the Outline toggle can hide them
+// with the body's rim: cupRim for the cups, bandRim (marks the stencil) for the band.
+function makeHeadphones(cupRim, bandRim) {
   const group = new THREE.Group();
   group.name = "headphones";
-  const fill = new THREE.MeshBasicMaterial({ color: PHONES_GRAY });
-  const ink = new THREE.MeshBasicMaterial({ color: 0x161616, depthWrite: false });
-  const layers = [
+  const cupFill = new THREE.MeshBasicMaterial({ color: PHONES_GRAY });
+  const cupInk = new THREE.MeshBasicMaterial({ color: 0x161616, depthWrite: false });
+  const layersFor = (fill, ink, rim) => [
     { grow: 0, material: fill, order: PHONES_FILL_ORDER, suffix: "" },
     { grow: PHONES_INK, material: ink, order: PHONES_INK_ORDER, suffix: "-ink" },
-    { grow: PHONES_INK + PHONES_RIM, material: rimMaterial, order: PHONES_RIM_ORDER, suffix: "-rim" },
+    { grow: PHONES_INK + PHONES_RIM, material: rim, order: PHONES_RIM_ORDER, suffix: "-rim" },
   ];
+  const bandLayers = layersFor(markStencil(cupFill.clone()), markStencil(cupInk.clone()), markStencil(bandRim));
+  const cupLayers = layersFor(cupFill, cupInk, cupRim);
   const start = Math.asin(BAND_END_Y / BAND_RADIUS);
-  for (const { grow, material, order, suffix } of layers) {
+  for (const { grow, material, order, suffix } of bandLayers) {
     const band = new THREE.Mesh(
       new THREE.TorusGeometry(BAND_RADIUS, BAND_TUBE + grow, 16, 48, Math.PI - 2 * start),
       material,
@@ -125,7 +152,7 @@ function makeHeadphones(rimMaterial) {
   }
   // Cups: short cylinders on the X axis, partly buried in the head.
   for (const side of [-1, 1]) {
-    for (const { grow, material, order, suffix } of layers) {
+    for (const { grow, material, order, suffix } of cupLayers) {
       const cup = new THREE.Mesh(
         new THREE.CylinderGeometry(CUP.radius + grow, CUP.radius + grow, CUP.depth + grow * 2, 28),
         material,
@@ -169,6 +196,7 @@ export function createStickFigure() {
   // The headphones' white rim is drawn differently (see makeHeadphones), so it
   // has its own material; the Outline toggle shows and hides both.
   const phonesRimMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, depthWrite: false });
+  const bandRimMaterial = phonesRimMaterial.clone();
   // Open-ended: closed end discs are wider than the black caps and showed as
   // white seams across the joints. The caps' own rims close the ends.
   const outlineLimbGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
@@ -251,8 +279,10 @@ export function createStickFigure() {
   // would sit closer to the camera than the white face and hide it.
   const outline = new THREE.Mesh(
     new THREE.SphereGeometry(1.08, 24, 18),
-    new THREE.MeshBasicMaterial({ color: 0x161616, side: THREE.BackSide }),
+    skipStencil(new THREE.MeshBasicMaterial({ color: 0x161616, side: THREE.BackSide })),
   );
+  outline.name = "head-ink-ring";
+  outline.renderOrder = HEAD_RING_ORDER;
   const face = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), faceMaterial);
   const eyeGeo = new THREE.SphereGeometry(0.16, 20, 16);
   const eyeLeft = new THREE.Mesh(eyeGeo, inkMaterial);
@@ -331,10 +361,13 @@ export function createStickFigure() {
   cartoonHead.add(outline, face, eyeLeft, eyeRight, mouth, mouthLine, openMouth);
   // White rim outside the ink ring. The head is scaled by headRadius, so its
   // size is set each frame to keep the rim as wide as the body's.
-  const headOutline = new THREE.Mesh(outline.geometry, outlineMaterial);
+  // Its own copy of the body's rim material, so only the head skips the headphones.
+  const headRimMaterial = skipStencil(outlineMaterial.clone());
+  const headOutline = new THREE.Mesh(outline.geometry, headRimMaterial);
   headOutline.name = "head-outline";
+  headOutline.renderOrder = HEAD_RING_ORDER;
   cartoonHead.add(headOutline);
-  cartoonHead.add(makeHeadphones(phonesRimMaterial));
+  cartoonHead.add(makeHeadphones(phonesRimMaterial, bandRimMaterial));
 
   headPivot.add(debugHead, cartoonHead);
   head.add(headPivot);
@@ -377,12 +410,16 @@ export function createStickFigure() {
     for (const cap of caps) cap.mesh.visible = cartoon;
     outlineMaterial.visible = outlineOn && cartoon;
     phonesRimMaterial.visible = outlineMaterial.visible;
+    bandRimMaterial.visible = outlineMaterial.visible;
+    headRimMaterial.visible = outlineMaterial.visible;
   }
 
   function setOutline(on) {
     outlineOn = !!on;
     outlineMaterial.visible = outlineOn && style === "cartoon";
     phonesRimMaterial.visible = outlineMaterial.visible;
+    bandRimMaterial.visible = outlineMaterial.visible;
+    headRimMaterial.visible = outlineMaterial.visible;
   }
 
   const signs = { ...DEFAULT_SIGNS };
@@ -784,7 +821,12 @@ export function runRigSelfTest() {
   const cupRight = figure.head.getObjectByName("headphone-right");
   check(phones && band && cupLeft && cupRight, "headphones are missing");
   check(cupLeft.position.x < -0.9 && cupRight.position.x > 0.9, "headphone cups are not on the sides of the head");
-  check(band.geometry.parameters.radius > 1.08, "headphone band sits inside the head");
+  check(band.geometry.parameters.radius >= 0.95 && band.geometry.parameters.radius <= 1.05, "headphone band does not sit on the scalp");
+  const headRing = figure.head.getObjectByName("head-ink-ring");
+  check(band.material.stencilWrite && band.material.stencilZPass === THREE.ReplaceStencilOp
+    && headRing.material.stencilFunc === THREE.NotEqualStencilFunc && headRing.renderOrder > band.renderOrder,
+    "head ink ring can draw over the headphones (streaks on a turned head)");
+  check(!cupLeft.material.stencilWrite, "headphone cups mark the stencil, so a far cup shows past the head");
   const cupInk = figure.head.getObjectByName("headphone-cup-ink");
   check(cupInk && cupInk.material.depthWrite === false && cupInk.material.side === THREE.FrontSide
     && cupInk.renderOrder < cupLeft.renderOrder, "headphone ink is not drawn under the gray, so it cannot outline it over the face");

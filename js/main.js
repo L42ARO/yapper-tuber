@@ -257,7 +257,8 @@ camera.position.set(0, 1.6, 1.85);
 // Fixed camera looking straight ahead, with no tilt.
 camera.lookAt(0, camera.position.y, 0);
 
-const renderer = new THREE.WebGLRenderer({ canvas: stageCanvas, antialias: true });
+// stencil: the head's outline uses it to stay under the headphones (figure.js).
+const renderer = new THREE.WebGLRenderer({ canvas: stageCanvas, antialias: true, stencil: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 2);
 // Full screen draws at most about a 1080p frame's worth of pixels.
