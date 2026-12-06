@@ -15,8 +15,19 @@
   <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Platform: Windows" />
 </p>
 
-**Y**our **A**rtificial **P**ersona with **P**ose **E**stimation and **R**ambling:
-a custom browser avatar with pose, hand, face, and microphone tracking.
+**Y**our **A**rtificial **P**ersona with **P**ose **E**stimation and **R**ambling.
+
+YAPPER is a lightweight VTuber avatar that handles both video and audio in one
+place. Your webcam motion-captures your body, hands, and face, a cartoon stick
+figure copies you live, and its voice comes from your mic or from text you
+type. Stream or record without showing your face: viewers see and hear YAPPER
+instead.
+
+- **Moves like you:** body, hands, fingers, and facial expressions.
+- **Talks for you:** mic lip sync, or typed text-to-speech with a speech bubble.
+- **Made for OBS:** green screen and crop. See [Use with OBS](#use-with-obs).
+- **Lightweight:** just a stick figure, no 3D model to rig.
+- **Private:** tracking runs locally; your camera feed is never uploaded.
 
 ## YAPPER host (yapper.exe)
 
