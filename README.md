@@ -49,9 +49,9 @@ code-signed: choose **More info** → **Run anyway**.
 
 The page in `web/` is a static site, so it can also be hosted (for example on
 Netlify, which picks up `netlify.toml`) for people to try YAPPER in a browser.
-The demo has camera tracking, mic lip sync, and typed speech from the full
-screen bar, but not the desktop overlay or the window that keeps running behind
-other windows: for streaming, use `yapper.exe`.
+The demo has camera tracking, mic lip sync, and typed speech from the box at
+the bottom of the rig, but not the desktop overlay or the window that keeps
+running behind other windows: for streaming, use `yapper.exe`.
 
 ## Project layout
 
