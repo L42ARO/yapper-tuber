@@ -29,10 +29,23 @@ instead.
 - **Lightweight:** just a stick figure, no 3D model to rig.
 - **Private:** tracking runs locally; your camera feed is never uploaded.
 
+## Download
+
+Get `yapper.exe` from the
+[latest release](https://github.com/L42ARO/yapper-tuber/releases/latest) and
+run it: no install, no other files. It needs Windows, Google Chrome, and an
+internet connection (the browser loads Three.js, MediaPipe, and the tracking
+model). It keeps its certificate and Chrome profile in `%LOCALAPPDATA%\YAPPER`.
+
+Windows may warn that the app is from an unknown publisher, since it isn't
+code-signed: choose **More info** → **Run anyway**.
+
 ## YAPPER host (yapper.exe)
 
 `yapper/` is a Rust program that serves the page on `https://localhost:8765`
-(and the LAN address) and shows a small always-on-top overlay:
+(and the LAN address) and shows a small always-on-top overlay. The page files
+are built into the executable; when it runs from this repository it serves them
+from disk instead, so page edits show up on refresh without rebuilding.
 
 - Type a line and press Enter: every open YAPPER page speaks it with the
   browser's voice and shows it in a speech bubble over the rig's head.

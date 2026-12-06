@@ -17,7 +17,7 @@ const MUTED: Color32 = Color32::from_rgb(140, 129, 114);
 const ACCENT: Color32 = Color32::from_rgb(226, 74, 42);
 const OK: Color32 = Color32::from_rgb(120, 190, 120);
 
-pub fn run(shared: Arc<Shared>, root: Option<PathBuf>, port: u16) -> eframe::Result {
+pub fn run(shared: Arc<Shared>, data: PathBuf, port: u16) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("YAPPER Controls")
@@ -39,14 +39,15 @@ pub fn run(shared: Arc<Shared>, root: Option<PathBuf>, port: u16) -> eframe::Res
             visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
             visuals.widgets.active.corner_radius = CornerRadius::same(8);
             cc.egui_ctx.set_visuals(visuals);
-            Ok(Box::new(Overlay { shared, root, port, text: String::new(), note: None }))
+            Ok(Box::new(Overlay { shared, data, port, text: String::new(), note: None }))
         }),
     )
 }
 
 struct Overlay {
     shared: Arc<Shared>,
-    root: Option<PathBuf>,
+    /// Folder for the Chrome profile (see main.rs Places).
+    data: PathBuf,
     port: u16,
     text: String,
     /// A local message (Chrome launch errors) shown over the voice status.
@@ -116,15 +117,12 @@ impl eframe::App for Overlay {
                     {
                         self.note = chrome::open_tab(&self.url()).err();
                     }
-                    let can_open = self.root.is_some();
                     if ui
-                        .add_enabled(can_open, egui::Button::new(RichText::new("Open YAPPER").small().color(TEXT)).fill(ACCENT))
+                        .add(egui::Button::new(RichText::new("Open YAPPER").small().color(TEXT)).fill(ACCENT))
                         .on_hover_text("Open the YAPPER window that keeps running in the background")
                         .clicked()
                     {
-                        if let Some(root) = &self.root {
-                            self.note = chrome::open_stage(root, &self.url()).err();
-                        }
+                        self.note = chrome::open_stage(&self.data, &self.url()).err();
                     }
                     // Fill the rest of the row with a drag area.
                     let rest = ui.allocate_response(ui.available_size(), Sense::drag());

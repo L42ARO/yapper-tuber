@@ -1,6 +1,7 @@
 // Release builds run without a console window; debug builds keep one for logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
 mod chrome;
 mod overlay;
 mod server;
@@ -14,6 +15,37 @@ const PORT: u16 = 8765;
 /// YAPPER_PORT overrides the port, for testing next to a running server.
 fn port() -> u16 {
     std::env::var("YAPPER_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(PORT)
+}
+
+/// Where YAPPER reads the page from and keeps its own files.
+#[derive(Clone)]
+pub struct Places {
+    /// The project folder, when running from one: the page is served from
+    /// disk so edits show on refresh. None means use the built-in page.
+    pub web: Option<PathBuf>,
+    /// Where the HTTPS certificate (.lan) and Chrome profile (.chrome-yapper)
+    /// live: the project folder, or %LOCALAPPDATA%\YAPPER for a downloaded exe.
+    pub data: PathBuf,
+}
+
+impl Places {
+    fn find() -> Self {
+        match find_root() {
+            Some(root) => Self { web: Some(root.clone()), data: root },
+            None => Self { web: None, data: app_data_dir() },
+        }
+    }
+}
+
+fn app_data_dir() -> PathBuf {
+    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(base).join("YAPPER");
+    }
+    // No LOCALAPPDATA (unusual): keep files next to the executable.
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("YAPPER data")))
+        .unwrap_or_else(|| PathBuf::from("YAPPER data"))
 }
 
 /// The folder with index.html and js/main.js: the working folder or any
@@ -41,23 +73,19 @@ fn find_root() -> Option<PathBuf> {
 
 fn main() -> eframe::Result {
     let shared = Arc::new(Shared::new());
-    let root = find_root();
+    let places = Places::find();
 
-    match root.clone() {
-        Some(root) => {
-            let server_shared = shared.clone();
-            std::thread::spawn(move || {
-                let runtime = tokio::runtime::Builder::new_multi_thread()
-                    .enable_all()
-                    .build()
-                    .expect("tokio runtime");
-                runtime.block_on(server::run(server_shared, root, port()));
-            });
-        }
-        None => shared.set_server("Can't find index.html. Run yapper.exe from the project folder.".into()),
-    }
+    let server_shared = shared.clone();
+    let server_places = places.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        runtime.block_on(server::run(server_shared, server_places, port()));
+    });
 
-    overlay::run(shared, root, port())
+    overlay::run(shared, places.data, port())
 }
 
 use shared::Shared;

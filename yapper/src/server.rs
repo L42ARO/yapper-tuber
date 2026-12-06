@@ -1,6 +1,8 @@
 //! HTTPS server for the page plus a WebSocket hub at /ws.
 //!
-//! Only the app's own files are served.
+//! Only the app's own files are served (the list in assets.rs). They come
+//! from the project folder when YAPPER runs from one, so page edits show up on
+//! refresh, and from the copies built into the executable otherwise.
 //! Messages to pages: {"type":"say","id":N,"text":"..."}.
 //! Messages from pages: {"type":"started"|"ended"|"failed","id":N}.
 
@@ -10,8 +12,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as UrlPath, State};
-use axum::http::{header, StatusCode};
+use axum::extract::State;
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -19,37 +21,36 @@ use axum_server::tls_rustls::RustlsConfig;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 
+use crate::assets;
 use crate::shared::Shared;
-
-const JS_FILES: &[&str] = &["main", "tracker", "track-worker", "figure", "frame", "expressions"];
+use crate::Places;
 
 #[derive(Clone)]
 struct AppState {
     shared: Arc<Shared>,
-    root: Arc<PathBuf>,
+    /// Project folder to serve the page from, or None for the built-in copy.
+    web: Option<Arc<PathBuf>>,
 }
 
-pub async fn run(shared: Arc<Shared>, root: PathBuf, port: u16) {
-    if let Err(error) = serve(shared.clone(), root, port).await {
+pub async fn run(shared: Arc<Shared>, places: Places, port: u16) {
+    if let Err(error) = serve(shared.clone(), places, port).await {
         shared.set_server(format!("Server stopped: {error}"));
     }
 }
 
-async fn serve(shared: Arc<Shared>, root: PathBuf, port: u16) -> Result<(), String> {
+async fn serve(shared: Arc<Shared>, places: Places, port: u16) -> Result<(), String> {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (cert, key) = ensure_certificate(&root)?;
+    let (cert, key) = ensure_certificate(&places.data)?;
     let tls = RustlsConfig::from_pem_file(&cert, &key)
         .await
         .map_err(|e| format!("could not read the certificate in .lan: {e}"))?;
 
-    let state = AppState { shared: shared.clone(), root: Arc::new(root) };
+    let source = if places.web.is_some() { "page from the project folder" } else { "built-in page" };
+    let state = AppState { shared: shared.clone(), web: places.web.map(Arc::new) };
     let app = Router::new()
-        .route("/", get(index))
-        .route("/index.html", get(index))
-        .route("/styles.css", get(styles))
-        .route("/js/{file}", get(script))
         .route("/ws", get(socket))
+        .fallback(get(asset))
         .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -57,7 +58,7 @@ async fn serve(shared: Arc<Shared>, root: PathBuf, port: u16) -> Result<(), Stri
     let listener = std::net::TcpListener::bind(addr)
         .map_err(|e| format!("port {port} is busy ({e}). Is YAPPER already running?"))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-    shared.set_server(format!("Serving https://localhost:{port}"));
+    shared.set_server(format!("Serving https://localhost:{port} ({source})"));
     axum_server::from_tcp_rustls(listener, tls)
         .serve(app.into_make_service())
         .await
@@ -65,8 +66,8 @@ async fn serve(shared: Arc<Shared>, root: PathBuf, port: u16) -> Result<(), Stri
 }
 
 /// Reuse the certificate in .lan, or make one there on first run.
-fn ensure_certificate(root: &Path) -> Result<(PathBuf, PathBuf), String> {
-    let dir = root.join(".lan");
+fn ensure_certificate(data: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let dir = data.join(".lan");
     let cert = dir.join("cert.pem");
     let key = dir.join("key.pem");
     if cert.exists() && key.exists() {
@@ -90,37 +91,24 @@ fn ensure_certificate(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     Ok((cert, key))
 }
 
-async fn file(root: &Path, relative: &str, kind: &'static str) -> Response {
-    match tokio::fs::read(root.join(relative)).await {
-        Ok(bytes) => (
-            [
-                (header::CONTENT_TYPE, kind),
-                (header::CACHE_CONTROL, "no-store"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            bytes,
-        )
-            .into_response(),
-        Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),
-    }
-}
-
-async fn index(State(state): State<AppState>) -> Response {
-    file(&state.root, "index.html", "text/html; charset=utf-8").await
-}
-
-async fn styles(State(state): State<AppState>) -> Response {
-    file(&state.root, "styles.css", "text/css; charset=utf-8").await
-}
-
-async fn script(State(state): State<AppState>, UrlPath(name): UrlPath<String>) -> Response {
-    let Some(stem) = name.strip_suffix(".js") else {
+async fn asset(State(state): State<AppState>, uri: Uri) -> Response {
+    let Some(asset) = assets::find(uri.path()) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
-    if !JS_FILES.contains(&stem) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
-    }
-    file(&state.root, &format!("js/{stem}.js"), "text/javascript; charset=utf-8").await
+    let bytes = match &state.web {
+        // Fall back to the built-in copy if the file can't be read.
+        Some(root) => tokio::fs::read(root.join(asset.path)).await.unwrap_or_else(|_| asset.bytes.to_vec()),
+        None => asset.bytes.to_vec(),
+    };
+    (
+        [
+            (header::CONTENT_TYPE, asset.kind),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn socket(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
