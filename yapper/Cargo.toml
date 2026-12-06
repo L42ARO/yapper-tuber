@@ -1,6 +1,6 @@
 [package]
 name = "yapper"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "YAPPER host: serves the page, relays text to it over WebSocket, and shows an always-on-top input overlay."
 license = "MIT"
