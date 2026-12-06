@@ -1,0 +1,10 @@
+# Browser demo: the page in web/ is a static site with no build step.
+# The full version is yapper.exe (see README).
+[build]
+  publish = "web"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Cache-Control = "no-cache"

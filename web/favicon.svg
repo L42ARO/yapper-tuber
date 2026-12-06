@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- YAPPER's head on its own, as in the app: cream face, black outline,
+       gray headphones, and the white rim that keeps it visible on dark UI. -->
+  <g stroke-linejoin="round">
+    <!-- white rim around everything -->
+    <path d="M10 33 A22 22 0 0 1 54 33" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="32" cy="36" r="21.5" fill="#ffffff"/>
+    <rect x="3.5" y="25.5" width="13" height="21" rx="4.5" fill="#ffffff"/>
+    <rect x="47.5" y="25.5" width="13" height="21" rx="4.5" fill="#ffffff"/>
+
+    <!-- headphone band -->
+    <path d="M10 33 A22 22 0 0 1 54 33" fill="none" stroke="#161616" stroke-width="7" stroke-linecap="round"/>
+    <path d="M10 33 A22 22 0 0 1 54 33" fill="none" stroke="#c4c4c4" stroke-width="3.2" stroke-linecap="round"/>
+
+    <!-- face -->
+    <circle cx="32" cy="36" r="18.5" fill="#fffdf8" stroke="#161616" stroke-width="3"/>
+
+    <!-- ear cups -->
+    <rect x="6" y="28" width="8" height="16" rx="3" fill="#c4c4c4" stroke="#161616" stroke-width="3"/>
+    <rect x="50" y="28" width="8" height="16" rx="3" fill="#c4c4c4" stroke="#161616" stroke-width="3"/>
+
+    <!-- eyes and smile -->
+    <ellipse cx="26" cy="33" rx="2.5" ry="3.8" fill="#161616"/>
+    <ellipse cx="38" cy="33" rx="2.5" ry="3.8" fill="#161616"/>
+    <path d="M24.5 42.5 Q32 47.5 39.5 42" fill="none" stroke="#161616" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+</svg>

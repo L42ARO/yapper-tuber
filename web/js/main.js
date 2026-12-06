@@ -802,12 +802,19 @@ try {
 let hostSocket = null;
 let hostRetry = 0;
 
+// Without yapper.exe (for example the hosted browser demo) the link never
+// opens: say so once, point to the download, and retry less often.
+const demoNote = document.querySelector("#demo-note");
+let hostEverConnected = false;
+let hostFailures = 0;
+
 function showHost(state) {
   const text = {
     connected: "Overlay connected",
-    connecting: "Looking for yapper.exe…",
+    connecting: hostFailures > 0 && !hostEverConnected ? "No yapper.exe (browser demo)" : "Looking for yapper.exe…",
     off: "Overlay disconnected",
   }[state];
+  demoNote.hidden = hostEverConnected || hostFailures === 0;
   hostState.textContent = text;
   hostState.dataset.state = state;
   hostButton.textContent = hostWanted ? "Disconnect" : "Connect";
@@ -829,7 +836,11 @@ function connectStageHost() {
   const reply = (type, id) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, id }));
   };
-  socket.addEventListener("open", () => showHost("connected"));
+  socket.addEventListener("open", () => {
+    hostEverConnected = true;
+    hostFailures = 0;
+    showHost("connected");
+  });
   socket.addEventListener("message", (event) => {
     let message;
     try {
@@ -844,8 +855,11 @@ function connectStageHost() {
   socket.addEventListener("close", () => {
     if (hostSocket === socket) hostSocket = null;
     if (!hostWanted) return;
+    hostFailures += 1;
     showHost("connecting");
-    hostRetry = setTimeout(connectStageHost, 3000);
+    // Every 3 s, slowing to 30 s only if yapper.exe has never been seen.
+    const delay = hostEverConnected ? 3000 : Math.min(30000, 3000 * hostFailures);
+    hostRetry = setTimeout(connectStageHost, delay);
   });
 }
 

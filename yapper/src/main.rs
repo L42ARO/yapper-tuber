@@ -20,8 +20,8 @@ fn port() -> u16 {
 /// Where YAPPER reads the page from and keeps its own files.
 #[derive(Clone)]
 pub struct Places {
-    /// The project folder, when running from one: the page is served from
-    /// disk so edits show on refresh. None means use the built-in page.
+    /// The project's web/ folder, when running from the project: the page is
+    /// served from disk so edits show on refresh. None means the built-in page.
     pub web: Option<PathBuf>,
     /// Where the HTTPS certificate (.lan) and Chrome profile (.chrome-yapper)
     /// live: the project folder, or %LOCALAPPDATA%\YAPPER for a downloaded exe.
@@ -31,7 +31,7 @@ pub struct Places {
 impl Places {
     fn find() -> Self {
         match find_root() {
-            Some(root) => Self { web: Some(root.clone()), data: root },
+            Some(root) => Self { web: Some(root.join("web")), data: root },
             None => Self { web: None, data: app_data_dir() },
         }
     }
@@ -48,10 +48,14 @@ fn app_data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("YAPPER data"))
 }
 
-/// The folder with index.html and js/main.js: the working folder or any
-/// folder above the executable (yapper/target/release/yapper.exe lives inside).
+/// The project folder (the one holding web/index.html and web/js/main.js): the
+/// working folder or any folder above the executable
+/// (yapper/target/release/yapper.exe lives inside).
 fn find_root() -> Option<PathBuf> {
-    let is_root = |dir: &Path| dir.join("index.html").is_file() && dir.join("js").join("main.js").is_file();
+    let is_root = |dir: &Path| {
+        let web = dir.join("web");
+        web.join("index.html").is_file() && web.join("js").join("main.js").is_file()
+    };
     let mut starts = Vec::new();
     if let Ok(dir) = std::env::current_dir() {
         starts.push(dir);

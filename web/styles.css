@@ -28,6 +28,18 @@ h1 {
 
 header p { margin: 0; color: #b7ab9a; }
 
+.demo-note {
+  margin-left: auto !important;
+  padding: 4px 10px;
+  border: 1px solid #5c5348;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.demo-note[hidden] { display: none; }
+
+.demo-note a { color: #ff8a6a; }
+
 .layout {
   flex: 1;
   min-height: 0;

@@ -17,12 +17,18 @@ const MUTED: Color32 = Color32::from_rgb(140, 129, 114);
 const ACCENT: Color32 = Color32::from_rgb(226, 74, 42);
 const OK: Color32 = Color32::from_rgb(120, 190, 120);
 
+/// Same face as the favicon and the exe icon (made by media/make-icons.py).
+fn window_icon() -> egui::IconData {
+    egui::IconData { rgba: include_bytes!("../icons/window.rgba").to_vec(), width: 64, height: 64 }
+}
+
 pub fn run(shared: Arc<Shared>, data: PathBuf, port: u16) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("YAPPER Controls")
             .with_inner_size([460.0, 132.0])
             .with_min_inner_size([360.0, 132.0])
+            .with_icon(window_icon())
             .with_always_on_top()
             .with_decorations(false)
             .with_resizable(true),

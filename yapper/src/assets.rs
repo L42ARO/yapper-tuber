@@ -1,11 +1,11 @@
 //! The page's files, built into the executable so a downloaded yapper.exe
-//! works on its own. They are copied in at compile time from the project
-//! folder (one level above yapper/), and cargo rebuilds when they change.
+//! works on its own. They are copied in at compile time from web/ in the
+//! project folder, and cargo rebuilds when they change.
 //!
 //! This list is also the whitelist: nothing else is ever served.
 
 pub struct Asset {
-    /// URL path, and the file's path relative to the project folder.
+    /// URL path, and the file's path inside web/.
     pub path: &'static str,
     pub kind: &'static str,
     pub bytes: &'static [u8],
@@ -16,7 +16,7 @@ macro_rules! asset {
         Asset {
             path: $path,
             kind: $kind,
-            bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../", $path)),
+            bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/", $path)),
         }
     };
 }
@@ -24,10 +24,12 @@ macro_rules! asset {
 const HTML: &str = "text/html; charset=utf-8";
 const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
+const SVG: &str = "image/svg+xml";
 
 pub static ASSETS: &[Asset] = &[
     asset!("index.html", HTML),
     asset!("styles.css", CSS),
+    asset!("favicon.svg", SVG),
     asset!("js/main.js", JS),
     asset!("js/tracker.js", JS),
     asset!("js/track-worker.js", JS),
@@ -53,6 +55,8 @@ mod tests {
         assert_eq!(find("/index.html").unwrap().kind, HTML);
         assert_eq!(find("/styles.css").unwrap().kind, CSS);
         assert_eq!(find("/js/track-worker.js").unwrap().kind, JS);
+        assert_eq!(find("/favicon.svg").unwrap().kind, SVG);
+        assert!(find("/favicon.ico").is_none());
         assert!(find("/.lan/key.pem").is_none());
         assert!(find("/js/../index.html").is_none());
         assert!(find("/yapper/src/main.rs").is_none());

@@ -40,6 +40,20 @@ model). It keeps its certificate and Chrome profile in `%LOCALAPPDATA%\YAPPER`.
 Windows may warn that the app is from an unknown publisher, since it isn't
 code-signed: choose **More info** → **Run anyway**.
 
+### Browser demo
+
+The page in `web/` is a static site, so it can also be hosted (for example on
+Netlify, which picks up `netlify.toml`) for people to try YAPPER in a browser.
+The demo has camera tracking, mic lip sync, and typed speech from the full
+screen bar, but not the desktop overlay or the window that keeps running behind
+other windows: for streaming, use `yapper.exe`.
+
+## Project layout
+
+- `web/`: the page (tracking, stick figure, voice, speech bubble). Runs in Chrome.
+- `yapper/`: `yapper.exe`, the overlay and server. Builds `web/` into itself.
+- `media/`: the README banner, plus the scripts that make it and the app icons.
+
 ## YAPPER host (yapper.exe)
 
 `yapper/` is a Rust program that serves the page on `https://localhost:8765`
