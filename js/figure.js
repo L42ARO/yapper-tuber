@@ -47,6 +47,12 @@ const HAND_LINKS = [
   [0, 17], [17, 18], [18, 19], [19, 20],
 ];
 const HAND = 0.016;
+
+// White rim around the cartoon ink, so a dark background does not swallow it.
+// World units added to each stick's radius. Hands get a thinner one so the
+// gaps between fingers stay open.
+const OUTLINE = 0.011;
+const HAND_OUTLINE = 0.007;
 // Person's right hand, in stage space, relative to the wrist. Left mirrors X.
 const HAND_REST = [
   [0, 0, 0],
@@ -92,6 +98,24 @@ export function createStickFigure() {
   const faceMaterial = new THREE.MeshBasicMaterial({ color: 0xfffdf8 });
   const limbGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
   const jointGeo = new THREE.SphereGeometry(1, 14, 10);
+  // Inverted hull: a slightly larger copy that only shows its inside faces,
+  // so it reads as a rim around the silhouette. It is a child of the stick,
+  // so it follows its position, length and visibility for free. Only the
+  // radius grows (by `extra` world units over `radius`); the length matches
+  // and the caps' rims cover the ends.
+  const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
+  // Open-ended: closed end discs are wider than the black caps and showed as
+  // white seams across the joints. The caps' own rims close the ends.
+  const outlineLimbGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
+  let outlineOn = true;
+  function addOutline(mesh, radius, extra, sphere = false) {
+    const shell = new THREE.Mesh(sphere ? mesh.geometry : outlineLimbGeo, outlineMaterial);
+    shell.name = "outline";
+    const grow = (radius + extra) / radius;
+    shell.scale.set(grow, sphere ? grow : 1, grow);
+    mesh.add(shell);
+    return shell;
+  }
 
   const points = USED.map(() => new THREE.Vector3());
   const pointIndex = new Map(USED.map((id, i) => [id, i]));
@@ -110,6 +134,7 @@ export function createStickFigure() {
   const bones = BONES.map((bone) => {
     const mesh = new THREE.Mesh(limbGeo, limbMaterial);
     mesh.castShadow = false;
+    addOutline(mesh, bone.stick, OUTLINE);
     root.add(mesh);
     return { ...bone, mesh };
   });
@@ -132,6 +157,7 @@ export function createStickFigure() {
   const caps = CAPS.map((at) => {
     const mesh = new THREE.Mesh(capGeo, inkMaterial);
     mesh.visible = false;
+    addOutline(mesh, STICK, OUTLINE, true);
     root.add(mesh);
     return { at, mesh };
   });
@@ -238,6 +264,11 @@ export function createStickFigure() {
   mouthFill.position.z = -0.01;
   openMouth.add(mouthFill);
   cartoonHead.add(outline, face, eyeLeft, eyeRight, mouth, mouthLine, openMouth);
+  // White rim outside the ink ring. The head is scaled by headRadius, so its
+  // size is set each frame to keep the rim as wide as the body's.
+  const headOutline = new THREE.Mesh(outline.geometry, outlineMaterial);
+  headOutline.name = "head-outline";
+  cartoonHead.add(headOutline);
 
   headPivot.add(debugHead, cartoonHead);
   head.add(headPivot);
@@ -249,6 +280,7 @@ export function createStickFigure() {
     const bones = HAND_LINKS.map(([from, to]) => {
       const mesh = new THREE.Mesh(limbGeo, inkMaterial);
       mesh.castShadow = false;
+      addOutline(mesh, HAND, HAND_OUTLINE);
       root.add(mesh);
       return { from, to, mesh };
     });
@@ -256,6 +288,7 @@ export function createStickFigure() {
     for (let i = 1; i < 21; i += 1) {
       const mesh = new THREE.Mesh(capGeo, inkMaterial);
       mesh.visible = false;
+      addOutline(mesh, HAND, HAND_OUTLINE, true);
       root.add(mesh);
       caps.push({ index: i, mesh });
     }
@@ -276,6 +309,12 @@ export function createStickFigure() {
     cartoonHead.visible = cartoon;
     for (const joint of joints) joint.mesh.visible = !cartoon;
     for (const cap of caps) cap.mesh.visible = cartoon;
+    outlineMaterial.visible = outlineOn && cartoon;
+  }
+
+  function setOutline(on) {
+    outlineOn = !!on;
+    outlineMaterial.visible = outlineOn && style === "cartoon";
   }
 
   const signs = { ...DEFAULT_SIGNS };
@@ -430,6 +469,7 @@ export function createStickFigure() {
     const radius = THREE.MathUtils.clamp(earSpan * 0.95, 0.11, 0.175);
     headRadius = THREE.MathUtils.lerp(headRadius, radius, state.snap ? 1 : follow);
     headPivot.scale.setScalar(headRadius);
+    headOutline.scale.setScalar((1.08 + OUTLINE / headRadius) / 1.08);
 
     // The neck runs from the shoulders to the underside of the head. If the
     // head would cover that gap, lift it along the shoulder-to-ear line.
@@ -536,7 +576,7 @@ export function createStickFigure() {
   // Seed the rest pose so the first painted frame is a person, not a dot.
   update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true });
 
-  return { root, update, setStyle, bones, joints, caps, points, pointIndex, head, noseNub, extra, hands };
+  return { root, update, setStyle, setOutline, outlineMaterial, bones, joints, caps, points, pointIndex, head, noseNub, extra, hands };
 }
 
 export function runRigSelfTest() {
@@ -670,6 +710,13 @@ export function runRigSelfTest() {
   check(elbowCap && elbowCap.mesh.visible && Math.abs(elbowCap.mesh.scale.x - upperArm.stick) < 1e-4, "cartoon bends are not capped");
   check(figure.joints[0].mesh.visible === false, "cartoon rig is showing debug joints");
   check(Math.abs(upperArm.mesh.scale.x - upperArm.stick) < 1e-4, "cartoon arm is not using the stick thickness");
+  const armRim = upperArm.mesh.getObjectByName("outline");
+  check(armRim && armRim.material.side === THREE.BackSide && armRim.scale.x > 1 && armRim.scale.y === 1, "cartoon arm has no outline rim");
+  check(elbowCap.mesh.getObjectByName("outline")?.scale.y > 1, "cartoon bends have no outline rim");
+  check(figure.outlineMaterial.visible === true, "cartoon outline is hidden");
+  figure.setOutline(false);
+  check(figure.outlineMaterial.visible === false, "outline did not turn off");
+  figure.setOutline(true);
 
   figure.setStyle("debug");
   figure.update({ worldLandmarks: world, mirror: true, smoothing: 0, time: 0, dt: 0.05, snap: true });
@@ -680,6 +727,7 @@ export function runRigSelfTest() {
   check(figure.head.getObjectByName("debug-head").visible === true, "debug rig hid the joint head");
   check(figure.head.getObjectByName("cartoon-head").visible === false, "debug rig is still showing the cartoon face");
   check(Math.abs(upperArm.mesh.scale.x - upperArm.radius) < 1e-4, "debug arm lost its thickness");
+  check(figure.outlineMaterial.visible === false, "debug rig is drawing the cartoon outline");
 
   return errors;
 }

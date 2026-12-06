@@ -19,6 +19,11 @@ const HOLISTIC_MODEL =
 // (or sends the compressed length).
 const SIZE_GUESS = { wasm: 11e6, model: 14e6 };
 
+// Width of the frame handed to the tracker. Pose runs at 256 px inside the
+// model; hands and face crop from this image, so too small hurts the fingers.
+// Try 320 if tracking is still the bottleneck and hands hold up.
+const TRACK_WIDTH = 480;
+
 // Streams a URL into memory and reports bytes as they arrive.
 async function download(url, onBytes) {
   const response = await fetch(url);
@@ -123,7 +128,15 @@ function createWorkerTracker(model) {
       if (busy || switching || tracker.gpuBlocked) return false;
       if (video.readyState < 2 || video.videoWidth === 0) return false;
       busy = true;
-      createImageBitmap(video).then((bitmap) => {
+      // Shrink on the way out: less to copy into the worker and upload to the
+      // GPU. Normalized landmarks are fractions of the image and world
+      // landmarks are in meters, so neither depends on this size.
+      const scale = Math.min(1, TRACK_WIDTH / video.videoWidth);
+      createImageBitmap(video, {
+        resizeWidth: Math.round(video.videoWidth * scale),
+        resizeHeight: Math.round(video.videoHeight * scale),
+        resizeQuality: "medium",
+      }).then((bitmap) => {
         worker.postMessage({ type: "frame", bitmap, timestamp: now }, [bitmap]);
       }).catch((error) => {
         busy = false;
@@ -229,7 +242,7 @@ async function createMainThreadTracker(vision, model) {
   let lastError;
   for (const delegate of ["GPU", "CPU"]) {
     try {
-      current = { landmarker: await HolisticLandmarker.createFromOptions(vision, holisticOptions(delegate)), delegate };
+      current = { landmarker: await HolisticLandmarker.createFromOptions(vision, holisticOptions(model, delegate)), delegate };
       break;
     } catch (error) {
       lastError = error;

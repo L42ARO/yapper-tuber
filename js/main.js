@@ -50,6 +50,7 @@ const stageView = document.querySelector("#stage-view");
 const cropBox = document.querySelector("#crop-box");
 const fullscreenButton = document.querySelector("#fullscreen");
 const bgInput = document.querySelector("#bg");
+const outlineInput = document.querySelector("#outline");
 
 let cpuSwitchStarted = false;
 let frameErrors = [];
@@ -127,6 +128,7 @@ function saveShare() {
       bg: bgInput.value,
       bgCustom,
       crop,
+      outline: outlineInput.checked,
     }));
   } catch {
     // Private mode can reject storage. The controls still work for this visit.
@@ -140,6 +142,7 @@ function loadShare() {
     if (saved.crop) crop = clampCrop(saved.crop);
     if (typeof saved.bgCustom === "boolean") bgCustom = saved.bgCustom;
     if (typeof saved.bg === "string") bgInput.value = saved.bg;
+    if (typeof saved.outline === "boolean") outlineInput.checked = saved.outline;
   } catch {
     // Ignore a broken saved value and keep the defaults.
   }
@@ -160,7 +163,13 @@ rigInput.addEventListener("change", () => {
 });
 loadShare();
 applyRig();
+figure.setOutline(outlineInput.checked);
 paintCrop();
+
+outlineInput.addEventListener("change", () => {
+  figure.setOutline(outlineInput.checked);
+  saveShare();
+});
 
 bgInput.addEventListener("input", () => {
   bgCustom = true;
@@ -250,36 +259,56 @@ camera.lookAt(0, camera.position.y, 0);
 
 const renderer = new THREE.WebGLRenderer({ canvas: stageCanvas, antialias: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 2);
+// Full screen draws at most about a 1080p frame's worth of pixels.
+const FULLSCREEN_MAX_PIXELS = 1920 * 1080;
+renderer.setPixelRatio(PIXEL_RATIO);
 
 function paintSize(width, height) {
   if (width < 2 || height < 2) return;
+  camera.clearViewOffset();
+  renderer.setPixelRatio(PIXEL_RATIO);
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
 }
 
 function resetStageView() {
-  stageView.style.left = "";
-  stageView.style.top = "";
-  stageView.style.width = "";
-  stageView.style.height = "";
+  for (const el of [stageView, stageCanvas]) {
+    el.style.left = "";
+    el.style.top = "";
+    el.style.width = "";
+    el.style.height = "";
+  }
 }
 
+// stageView keeps the whole editor view, scaled so the crop fills the screen
+// (most of it hangs off screen). The canvas covers only the crop, and
+// setViewOffset renders just that window of the editor's camera, so no pixels
+// are drawn outside what is shown and the crop is drawn at screen sharpness.
 function layoutFullscreen() {
   const screenW = stagePane.clientWidth;
   const screenH = stagePane.clientHeight;
-  const aspect = editorWidth / Math.max(editorHeight, 1);
-  const bufferW = Math.max(editorWidth, Math.min(1920, screenW));
-  const bufferH = Math.max(2, Math.round(bufferW / aspect));
-  paintSize(bufferW, bufferH);
-  const scale = Math.min(screenW / (bufferW * crop.w), screenH / (bufferH * crop.h));
-  const viewW = bufferW * scale;
-  const viewH = bufferH * scale;
+  const editorW = Math.max(editorWidth, 1);
+  const editorH = Math.max(editorHeight, 1);
+  const scale = Math.min(screenW / (editorW * crop.w), screenH / (editorH * crop.h));
+  const viewW = editorW * scale;
+  const viewH = editorH * scale;
+  const cropW = crop.w * viewW;
+  const cropH = crop.h * viewH;
+  if (cropW < 2 || cropH < 2) return;
   stageView.style.width = `${viewW}px`;
   stageView.style.height = `${viewH}px`;
-  stageView.style.left = `${(screenW - crop.w * viewW) / 2 - crop.x * viewW}px`;
-  stageView.style.top = `${(screenH - crop.h * viewH) / 2 - crop.y * viewH}px`;
+  stageView.style.left = `${(screenW - cropW) / 2 - crop.x * viewW}px`;
+  stageView.style.top = `${(screenH - cropH) / 2 - crop.y * viewH}px`;
+  stageCanvas.style.left = `${crop.x * viewW}px`;
+  stageCanvas.style.top = `${crop.y * viewH}px`;
+  stageCanvas.style.width = `${cropW}px`;
+  stageCanvas.style.height = `${cropH}px`;
+  renderer.setPixelRatio(Math.min(PIXEL_RATIO, Math.sqrt(FULLSCREEN_MAX_PIXELS / (cropW * cropH))));
+  renderer.setSize(cropW, cropH, false);
+  camera.aspect = editorW / editorH;
+  camera.setViewOffset(viewW, viewH, crop.x * viewW, crop.y * viewH, cropW, cropH);
 }
 
 function resize() {
@@ -662,9 +691,11 @@ function placeBubble() {
 
   figure.head.getWorldPosition(bubbleAnchor);
   bubbleAnchor.y += 0.2;
+  // Projected coordinates are relative to what the canvas shows: the whole
+  // view normally, only the crop in full screen (setViewOffset).
   bubbleAnchor.project(camera);
-  let x = stageView.offsetLeft + ((bubbleAnchor.x + 1) / 2) * stageView.offsetWidth;
-  let y = stageView.offsetTop + ((1 - bubbleAnchor.y) / 2) * stageView.offsetHeight;
+  let x = stageView.offsetLeft + stageCanvas.offsetLeft + ((bubbleAnchor.x + 1) / 2) * stageCanvas.offsetWidth;
+  let y = stageView.offsetTop + stageCanvas.offsetTop + ((1 - bubbleAnchor.y) / 2) * stageCanvas.offsetHeight;
 
   // Largest bubble that fits in the crop: up to BUBBLE_LINES lines tall, never
   // wider than most of the crop, and shorter if the head is near the top.
@@ -1090,15 +1121,23 @@ function frame(now) {
 // Timers inside a worker are not throttled, so a worker tick keeps the tracker
 // and the rig running whenever animation frames stop arriving.
 const BACKGROUND_FPS = 30;
+// Tracking updates about 30 times a second, so drawing faster than 60 on a
+// 120/144 Hz screen only takes GPU time away from the tracker.
+const MAX_FPS = 60;
+const FRAME_MS = 1000 / MAX_FPS;
 let lastFrameAt = 0;
+let nextFrameAt = 0;
 function runFrame(now) {
   lastFrameAt = now;
   frame(now);
   notePerf(now);
 }
 function animationLoop(now) {
-  runFrame(now);
   requestAnimationFrame(animationLoop);
+  // 1 ms of slack so a 60 Hz screen, whose frames jitter, never drops one.
+  if (now < nextFrameAt - 1) return;
+  nextFrameAt = Math.max(nextFrameAt + FRAME_MS, now);
+  runFrame(now);
 }
 requestAnimationFrame(animationLoop);
 
