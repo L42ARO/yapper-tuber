@@ -30,10 +30,32 @@ a custom browser avatar with pose, hand, face, and microphone tracking.
   only opens when you click one of these.
 - Drag the overlay by its title row. **×** quits it and stops the server.
 
-Run `powershell -ExecutionPolicy Bypass -File .\yapper.ps1`: it builds
-`yapper\target\release\yapper.exe` when needed and starts it. Chrome only lets a page speak after you click in it
-once, so click the YAPPER page (for example **Start camera**) before sending
-lines.
+### Starting it
+
+From the project folder, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\yapper.ps1
+```
+
+It builds the program when it is missing or the Rust code changed (needs
+[Rust](https://rustup.rs)), then starts it. After the first build you can also
+start the program directly:
+
+```
+yapper\target\release\yapper.exe
+```
+
+For a desktop shortcut: right-click the desktop → **New** → **Shortcut**, and
+use this as the location, with your project folder in place of
+`C:\path\to\project`:
+
+```
+powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\to\project\yapper.ps1"
+```
+
+Chrome only lets a page speak after you click in it once, so click the YAPPER
+page (for example **Start camera**) before sending lines.
 
 ## Run on the local network
 
@@ -63,6 +85,40 @@ the rig in window capture. With the server running, open YAPPER with
 in its own window and profile (`.chrome-yapper/`) with background throttling
 off. Accept the certificate warning and camera prompt once. Keep the app as the
 only tab in that window: a tab behind another tab is still paused.
+
+## Use with OBS
+
+1. **Start YAPPER** with `yapper.ps1` or `yapper\target\release\yapper.exe`
+   (see [Starting it](#starting-it)). Then **open YAPPER from the overlay** with
+   the **Open YAPPER** button (the background-proof window above), not in your
+   normal Chrome, and press **Start camera**.
+2. **Pick a background.** Under the rig, set **Background** to either:
+   - a colour that suits your scene, if you want YAPPER shown as a box, or
+   - a key colour such as bright green (`#00FF33`) or blue (`#0000FF`), if you
+     want only the character. Avoid black, white, and gray: the rig uses them.
+3. **Drag the crop frame** on the rig to the area you want on stream, then press
+   **Full screen**. Only the crop is shown, without the page controls.
+4. **In OBS, add the window.** **Sources** → **+** → **Window Capture**, then:
+   - **Window:** `[chrome.exe]: YAPPER`. Not `[yapper.exe]: YAPPER Controls`,
+     which is the overlay.
+   - **Capture Method:** *Windows 10 (1903 and up)*.
+   - **Window Match Priority:** *Window title must match*.
+   - **Capture Audio:** on, if YAPPER's text-to-speech should be heard. Leave
+     it off if you only use your own microphone.
+5. **Keep the audio clean.** If you use YAPPER's voice, it now comes from that
+   capture source. In the **Audio Mixer**, mute **Desktop Audio** so the voice
+   isn't heard twice, along with anything else you don't want on stream.
+6. **Optional: remove the background.** Right-click the source → **Filters** →
+   **Effect Filters** → **+** → **Chroma Key**, set the key colour to the one
+   from step 2, and raise **Similarity** until the background is gone. To trim
+   the picture, add a **Crop/Pad** filter, or hold **Alt** while dragging an
+   edge of the source.
+7. **Place it.** Drag and resize the source into a corner of your scene.
+
+You can put other windows on top of YAPPER **only if you opened it with Open
+YAPPER in the overlay** (or `open-yapper.ps1`). In a normal Chrome window or
+tab, Chrome pauses the page when it isn't on top, and the character freezes on
+stream.
 
 ## Access through Tailscale
 
