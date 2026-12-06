@@ -1,0 +1,166 @@
+//! Small always-on-top window: type a line, press Enter, the stage says it.
+//! Drag it by the title row. × quits the whole program, server included.
+
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use eframe::egui::{self, Color32, CornerRadius, Frame, Key, Margin, RichText, Sense, Stroke, ViewportCommand};
+
+use crate::chrome;
+use crate::shared::Shared;
+
+const BG: Color32 = Color32::from_rgb(28, 25, 20);
+const LINE: Color32 = Color32::from_rgb(58, 52, 44);
+const TEXT: Color32 = Color32::from_rgb(239, 230, 214);
+const MUTED: Color32 = Color32::from_rgb(140, 129, 114);
+const ACCENT: Color32 = Color32::from_rgb(226, 74, 42);
+const OK: Color32 = Color32::from_rgb(120, 190, 120);
+
+pub fn run(shared: Arc<Shared>, root: Option<PathBuf>, port: u16) -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Stick Stage")
+            .with_inner_size([460.0, 132.0])
+            .with_min_inner_size([360.0, 132.0])
+            .with_always_on_top()
+            .with_decorations(false)
+            .with_resizable(true),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Stick Stage",
+        options,
+        Box::new(move |cc| {
+            shared.attach(cc.egui_ctx.clone());
+            let mut visuals = egui::Visuals::dark();
+            visuals.extreme_bg_color = Color32::from_rgb(20, 18, 14);
+            visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+            visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+            visuals.widgets.active.corner_radius = CornerRadius::same(8);
+            cc.egui_ctx.set_visuals(visuals);
+            Ok(Box::new(Overlay { shared, root, port, text: String::new(), note: None }))
+        }),
+    )
+}
+
+struct Overlay {
+    shared: Arc<Shared>,
+    root: Option<PathBuf>,
+    port: u16,
+    text: String,
+    /// A local message (Chrome launch errors) shown over the voice status.
+    note: Option<String>,
+}
+
+impl Overlay {
+    fn url(&self) -> String {
+        format!("https://localhost:{}", self.port)
+    }
+
+    fn send(&mut self) {
+        let line = self.text.trim().to_string();
+        if line.is_empty() {
+            return;
+        }
+        self.note = None;
+        if self.shared.say(&line) {
+            self.text.clear();
+        }
+    }
+}
+
+impl eframe::App for Overlay {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        BG.to_normalized_gamma_f32()
+    }
+
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let panel = Frame::new()
+            .fill(BG)
+            .stroke(Stroke::new(1.0_f32, LINE))
+            .inner_margin(Margin::symmetric(12, 10));
+
+        egui::CentralPanel::default().frame(panel).show(ctx, |ui| {
+            // Title row: drag handle, connection light, Chrome buttons, close.
+            ui.horizontal(|ui| {
+                let pages = self.shared.pages.load(Ordering::SeqCst);
+                let (light, label) = match pages {
+                    0 => (MUTED, "no stage open".to_string()),
+                    1 => (OK, "1 stage connected".to_string()),
+                    n => (OK, format!("{n} stages connected")),
+                };
+                let title = ui.add(
+                    egui::Label::new(RichText::new("Stick Stage").strong().color(TEXT)).sense(Sense::click_and_drag()),
+                );
+                if title.drag_started() {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+                ui.label(RichText::new("●").color(light));
+                let status = ui.add(egui::Label::new(RichText::new(label).small().color(MUTED)).sense(Sense::drag()));
+                if status.drag_started() {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close = ui.add(
+                        egui::Button::new(RichText::new("×").size(16.0).color(TEXT)).frame(false),
+                    );
+                    if close.on_hover_text("Quit Stick Stage (also stops the server)").clicked() {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                    if ui
+                        .button(RichText::new("Chrome tab").small())
+                        .on_hover_text("Open the stage in a normal Chrome tab (DevTools, quick checks)")
+                        .clicked()
+                    {
+                        self.note = chrome::open_tab(&self.url()).err();
+                    }
+                    let can_open = self.root.is_some();
+                    if ui
+                        .add_enabled(can_open, egui::Button::new(RichText::new("Open stage").small().color(TEXT)).fill(ACCENT))
+                        .on_hover_text("Open the stage window that keeps running in the background")
+                        .clicked()
+                    {
+                        if let Some(root) = &self.root {
+                            self.note = chrome::open_stage(root, &self.url()).err();
+                        }
+                    }
+                    // Fill the rest of the row with a drag area.
+                    let rest = ui.allocate_response(ui.available_size(), Sense::drag());
+                    if rest.drag_started() {
+                        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                    }
+                });
+            });
+
+            ui.add_space(6.0);
+
+            // Input row.
+            ui.horizontal(|ui| {
+                let say_width = 56.0;
+                let field = ui.add_sized(
+                    [ui.available_width() - say_width - 8.0, 30.0],
+                    egui::TextEdit::singleline(&mut self.text)
+                        .hint_text("Type something to say, then Enter")
+                        .margin(Margin::symmetric(8, 6)),
+                );
+                let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                let clicked = ui
+                    .add_sized([say_width, 30.0], egui::Button::new(RichText::new("Say").strong()).fill(ACCENT))
+                    .clicked();
+                if entered || clicked {
+                    self.send();
+                    field.request_focus();
+                }
+            });
+
+            ui.add_space(4.0);
+            let line = self.note.clone().unwrap_or_else(|| {
+                let voice = self.shared.voice();
+                if voice.is_empty() { self.shared.server() } else { format!("{voice}  ·  {}", self.shared.server()) }
+            });
+            ui.label(RichText::new(line).small().color(MUTED));
+        });
+    }
+}

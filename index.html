@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Stick Stage</title>
+  <title>VTuber Software</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@700&display=swap" />
   <link rel="stylesheet" href="styles.css" />
   <script type="importmap">
   {
@@ -16,8 +19,8 @@
 </head>
 <body>
   <header>
-    <h1>Stick Stage</h1>
-    <p>Upper body only. Cartoon stick figure, or the debug rig.</p>
+    <h1>VTuber Software</h1>
+    <p>Upper body and hands. Cartoon stick figure, or the debug rig.</p>
   </header>
   <div class="layout">
     <section class="pose-pane">
@@ -28,8 +31,15 @@
         <div class="camera-placeholder">Camera is off</div>
       </div>
       <div class="controls">
-        <button id="start" type="button" disabled>Start camera</button>
+        <button id="start" type="button">Start camera</button>
         <label><input id="mirror" type="checkbox" checked /> Mirror</label>
+        <label title="Off: only typed text and audio clips move the mouth"><input id="mic-mouth" type="checkbox" checked /> Mic moves mouth</label>
+        <label class="voice">Voice
+          <select id="voice"><option value="">Default</option></select>
+          <button id="voice-test" class="ghost" type="button">Test</button>
+        </label>
+        <span class="host"><span id="host-state" class="host-state">Overlay</span> <button id="host-toggle" type="button">Disconnect</button></span>
+        <label class="smooth">Volume <input id="volume" type="range" min="0" max="100" value="100" /> <span id="volume-value">100%</span></label>
         <label>Rig
           <select id="rig">
             <option value="cartoon" selected>Cartoon</option>
@@ -38,14 +48,39 @@
         </label>
         <label class="smooth">Smoothing <input id="smooth" type="range" min="0" max="100" value="40" /></label>
       </div>
-      <p id="status">Loading the pose model…</p>
+      <div class="model-load" id="model-load" role="progressbar" aria-label="Pose model loading" aria-valuemin="0" aria-valuemax="100" hidden><div class="model-load-bar" id="model-load-bar"></div></div>
+      <p id="status">Press Start camera. The pose model loads first.</p>
       <p id="talk" class="hint"></p>
       <p id="selftest" class="selftest"></p>
-      <p class="hint">The face model sets the eyes, and the mouth when you are quiet. Speech still opens and closes the mouth. Drag the rig to orbit.</p>
+      <p class="hint">The face model sets the eyes, and the mouth when you are quiet. Speech still opens and closes the mouth. The frame on the rig is the crop that fills the screen.</p>
     </section>
-    <section class="stage-pane">
+    <section class="stage-pane" id="stage-pane">
       <div class="pane-label overlay-label">Rig</div>
-      <canvas id="stage"></canvas>
+      <div class="stage-view" id="stage-view">
+        <canvas id="stage"></canvas>
+        <div class="crop-box" id="crop-box">
+          <button type="button" class="crop-move" aria-label="Move crop"></button>
+          <span data-handle="nw"></span>
+          <span data-handle="n"></span>
+          <span data-handle="ne"></span>
+          <span data-handle="e"></span>
+          <span data-handle="se"></span>
+          <span data-handle="s"></span>
+          <span data-handle="sw"></span>
+          <span data-handle="w"></span>
+        </div>
+      </div>
+      <div class="bubble" id="bubble" aria-live="polite"><div class="bubble-body"><div class="bubble-text"><span class="said"></span><span class="mark"></span><span class="rest"></span></div></div></div>
+      <form class="audio-bar" id="audio-bar" autocomplete="off">
+        <input id="audio-src" type="text" placeholder="Type something to say, or an audio URL, then Enter" aria-label="Text to say or audio URL" />
+        <button id="audio-pick" class="ghost" type="button">File</button>
+        <input id="audio-file" type="file" accept="audio/*" hidden />
+        <audio id="audio-player" controls></audio>
+      </form>
+      <div class="stage-bar">
+        <button id="fullscreen" class="ghost" type="button">Full screen</button>
+        <label>Background <input id="bg" type="color" value="#f4efe4" /></label>
+      </div>
     </section>
   </div>
   <script>

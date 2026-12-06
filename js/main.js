@@ -1,16 +1,21 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { runExpressionSelfTest } from "./expressions.js";
 import { runMappingSelfTest } from "./frame.js";
 import { createStickFigure, runRigSelfTest } from "./figure.js";
-import { createTracker } from "./tracker.js";
 
 const EDGES = [
   [11, 12],
-  [11, 13], [13, 15], [15, 19],
-  [12, 14], [14, 16], [16, 20],
+  [11, 13], [13, 15],
+  [12, 14], [14, 16],
   [11, 23], [12, 24], [23, 24],
   [0, 7], [0, 8], [7, 8],
+];
+const HAND_EDGES = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  [0, 17], [17, 18], [18, 19], [19, 20],
 ];
 const DOTS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
 
@@ -19,13 +24,34 @@ const overlay = document.querySelector("#overlay");
 const wrap = document.querySelector("#camera-wrap");
 const startButton = document.querySelector("#start");
 const mirrorInput = document.querySelector("#mirror");
+const micMouthInput = document.querySelector("#mic-mouth");
+try {
+  micMouthInput.checked = localStorage.getItem("stick-stage-mic-mouth") !== "off";
+} catch {
+  // Storage can be blocked. The box still works for this visit.
+}
+micMouthInput.addEventListener("change", () => {
+  try {
+    localStorage.setItem("stick-stage-mic-mouth", micMouthInput.checked ? "on" : "off");
+  } catch {
+    // Ignore: the choice just isn't remembered.
+  }
+});
 const rigInput = document.querySelector("#rig");
 const smoothInput = document.querySelector("#smooth");
 const statusEl = document.querySelector("#status");
+const loadEl = document.querySelector("#model-load");
+const loadBar = document.querySelector("#model-load-bar");
 const talkEl = document.querySelector("#talk");
 const selfTestEl = document.querySelector("#selftest");
 const stageCanvas = document.querySelector("#stage");
+const stagePane = document.querySelector("#stage-pane");
+const stageView = document.querySelector("#stage-view");
+const cropBox = document.querySelector("#crop-box");
+const fullscreenButton = document.querySelector("#fullscreen");
+const bgInput = document.querySelector("#bg");
 
+let cpuSwitchStarted = false;
 let frameErrors = [];
 try {
   frameErrors = [...runMappingSelfTest(), ...runExpressionSelfTest(), ...runRigSelfTest()];
@@ -44,7 +70,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x14120e);
 scene.add(new THREE.HemisphereLight(0xfff4e5, 0x2a241c, 0.9));
 const key = new THREE.DirectionalLight(0xfff7ee, 1.35);
-key.position.set(1.6, 3.2, 2.2);
+key.position.set(1.5, 3.2, 2.2);
 scene.add(key);
 const fill = new THREE.DirectionalLight(0xc9d7ea, 0.35);
 fill.position.set(-2.2, 1.4, -1.2);
@@ -63,45 +89,232 @@ scene.add(grid);
 const figure = createStickFigure();
 scene.add(figure.root);
 
+let bgCustom = false;
+let crop = { x: 0.08, y: 0.06, w: 0.84, h: 0.88 };
+let editorWidth = 1;
+let editorHeight = 1;
+
+function defaultBackground() {
+  return rigInput.value === "debug" ? "#14120e" : "#f4efe4";
+}
+
+function applyBackground(hex) {
+  scene.background.set(hex);
+  stagePane.style.background = hex;
+}
+
+function clampCrop(next) {
+  const w = Math.min(1, Math.max(0.12, next.w));
+  const h = Math.min(1, Math.max(0.12, next.h));
+  return {
+    x: Math.min(Math.max(0, next.x), 1 - w),
+    y: Math.min(Math.max(0, next.y), 1 - h),
+    w,
+    h,
+  };
+}
+
+function paintCrop() {
+  cropBox.style.left = `${crop.x * 100}%`;
+  cropBox.style.top = `${crop.y * 100}%`;
+  cropBox.style.width = `${crop.w * 100}%`;
+  cropBox.style.height = `${crop.h * 100}%`;
+}
+
+function saveShare() {
+  try {
+    localStorage.setItem("stick-stage-share", JSON.stringify({
+      bg: bgInput.value,
+      bgCustom,
+      crop,
+    }));
+  } catch {
+    // Private mode can reject storage. The controls still work for this visit.
+  }
+}
+
+function loadShare() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("stick-stage-share") || "null");
+    if (!saved) return;
+    if (saved.crop) crop = clampCrop(saved.crop);
+    if (typeof saved.bgCustom === "boolean") bgCustom = saved.bgCustom;
+    if (typeof saved.bg === "string") bgInput.value = saved.bg;
+  } catch {
+    // Ignore a broken saved value and keep the defaults.
+  }
+}
+
 function applyRig() {
   const cartoon = rigInput.value !== "debug";
   figure.setStyle(cartoon ? "cartoon" : "debug");
-  scene.background.set(cartoon ? 0xf4efe4 : 0x14120e);
   grid.visible = !cartoon;
   ground.visible = !cartoon;
+  if (!bgCustom) bgInput.value = defaultBackground();
+  applyBackground(bgInput.value);
 }
 if (new URLSearchParams(location.search).get("rig") === "debug") rigInput.value = "debug";
-rigInput.addEventListener("change", applyRig);
+rigInput.addEventListener("change", () => {
+  applyRig();
+  saveShare();
+});
+loadShare();
 applyRig();
+paintCrop();
+
+bgInput.addEventListener("input", () => {
+  bgCustom = true;
+  applyBackground(bgInput.value);
+  saveShare();
+});
+
+let cropDrag = null;
+cropBox.addEventListener("pointerdown", (event) => {
+  const handle = event.target.dataset.handle
+    || (event.target.classList.contains("crop-move") ? "move" : "");
+  if (!handle) return;
+  event.preventDefault();
+  event.stopPropagation();
+  cropBox.setPointerCapture(event.pointerId);
+  cropDrag = {
+    handle,
+    px: event.clientX,
+    py: event.clientY,
+    rect: stageView.getBoundingClientRect(),
+    start: { ...crop },
+  };
+});
+cropBox.addEventListener("pointermove", (event) => {
+  if (!cropDrag) return;
+  const dx = (event.clientX - cropDrag.px) / cropDrag.rect.width;
+  const dy = (event.clientY - cropDrag.py) / cropDrag.rect.height;
+  const next = { ...cropDrag.start };
+  const handle = cropDrag.handle;
+  if (handle === "move") {
+    next.x += dx;
+    next.y += dy;
+  } else {
+    if (handle === "e" || handle === "ne" || handle === "se") next.w += dx;
+    if (handle === "s" || handle === "se" || handle === "sw") next.h += dy;
+    if (handle === "w" || handle === "nw" || handle === "sw") {
+      next.x += dx;
+      next.w -= dx;
+    }
+    if (handle === "n" || handle === "nw" || handle === "ne") {
+      next.y += dy;
+      next.h -= dy;
+    }
+  }
+  crop = clampCrop(next);
+  paintCrop();
+});
+function endCropDrag(event) {
+  if (!cropDrag) return;
+  cropDrag = null;
+  if (cropBox.hasPointerCapture(event.pointerId)) cropBox.releasePointerCapture(event.pointerId);
+  saveShare();
+}
+cropBox.addEventListener("pointerup", endCropDrag);
+cropBox.addEventListener("pointercancel", endCropDrag);
+
+// The crop is drawn as fractions of the editor view, so full screen must render
+// with the editor's exact aspect. Window resize events fire during the
+// transition, so capture the editor size before asking and keep it until exit.
+let enteringFullscreen = false;
+fullscreenButton.addEventListener("click", () => {
+  if (document.fullscreenElement === stagePane) {
+    document.exitFullscreen();
+    return;
+  }
+  if (!enteringFullscreen) {
+    resize();
+    enteringFullscreen = true;
+  }
+  stagePane.requestFullscreen().catch((error) => {
+    console.error(error);
+    enteringFullscreen = false;
+    resize();
+  });
+});
+document.addEventListener("fullscreenchange", () => {
+  const on = document.fullscreenElement === stagePane;
+  fullscreenButton.textContent = on ? "Exit full screen" : "Full screen";
+  enteringFullscreen = false;
+  resize();
+});
 
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 20);
-camera.position.set(0, 1.42, 1.85);
-const controls = new OrbitControls(camera, stageCanvas);
-controls.target.set(0, 1.28, 0);
-controls.enableDamping = true;
-controls.enablePan = false;
-controls.minDistance = 1;
-controls.maxDistance = 4;
-controls.minPolarAngle = 0.35;
-controls.maxPolarAngle = Math.PI / 2;
-controls.update();
+camera.position.set(0, 1.6, 1.85);
+// Fixed camera looking straight ahead, with no tilt.
+camera.lookAt(0, camera.position.y, 0);
 
 const renderer = new THREE.WebGLRenderer({ canvas: stageCanvas, antialias: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-function resize() {
-  const width = stageCanvas.clientWidth;
-  const height = stageCanvas.clientHeight;
-  if (width === 0 || height === 0) return;
+function paintSize(width, height) {
+  if (width < 2 || height < 2) return;
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
 }
+
+function resetStageView() {
+  stageView.style.left = "";
+  stageView.style.top = "";
+  stageView.style.width = "";
+  stageView.style.height = "";
+}
+
+function layoutFullscreen() {
+  const screenW = stagePane.clientWidth;
+  const screenH = stagePane.clientHeight;
+  const aspect = editorWidth / Math.max(editorHeight, 1);
+  const bufferW = Math.max(editorWidth, Math.min(1920, screenW));
+  const bufferH = Math.max(2, Math.round(bufferW / aspect));
+  paintSize(bufferW, bufferH);
+  const scale = Math.min(screenW / (bufferW * crop.w), screenH / (bufferH * crop.h));
+  const viewW = bufferW * scale;
+  const viewH = bufferH * scale;
+  stageView.style.width = `${viewW}px`;
+  stageView.style.height = `${viewH}px`;
+  stageView.style.left = `${(screenW - crop.w * viewW) / 2 - crop.x * viewW}px`;
+  stageView.style.top = `${(screenH - crop.h * viewH) / 2 - crop.y * viewH}px`;
+}
+
+function resize() {
+  if (document.fullscreenElement === stagePane) {
+    layoutFullscreen();
+    return;
+  }
+  if (enteringFullscreen) return;
+  resetStageView();
+  editorWidth = stageView.clientWidth;
+  editorHeight = stageView.clientHeight;
+  paintSize(editorWidth, editorHeight);
+}
 resize();
 window.addEventListener("resize", resize);
+new ResizeObserver(() => resize()).observe(stagePane);
 
 const overlayCtx = overlay.getContext("2d");
+
+function drawHand(landmarks) {
+  if (!landmarks) return;
+  const width = overlay.width;
+  const height = overlay.height;
+  overlayCtx.lineWidth = 3;
+  overlayCtx.strokeStyle = "#efe6d6";
+  for (const [a, b] of HAND_EDGES) {
+    const pa = landmarks[a];
+    const pb = landmarks[b];
+    if (!pa || !pb) continue;
+    overlayCtx.beginPath();
+    overlayCtx.moveTo(pa.x * width, pa.y * height);
+    overlayCtx.lineTo(pb.x * width, pb.y * height);
+    overlayCtx.stroke();
+  }
+}
 
 function drawPose(landmarks) {
   const width = overlay.width;
@@ -186,42 +399,554 @@ function startMic(mediaStream) {
   talkEl.textContent = "Mic on. The mouth stays shut until you speak.";
 }
 
-function speakingNow(time) {
-  if (!mic) return false;
-  mic.analyser.getByteTimeDomainData(mic.bins);
+function sourceSpeaking(source, time) {
+  source.analyser.getByteTimeDomainData(source.bins);
   let sum = 0;
-  for (let i = 0; i < mic.bins.length; i += 1) {
-    const sample = (mic.bins[i] - 128) / 128;
+  for (let i = 0; i < source.bins.length; i += 1) {
+    const sample = (source.bins[i] - 128) / 128;
     sum += sample * sample;
   }
-  const level = Math.sqrt(sum / mic.bins.length);
+  const level = Math.sqrt(sum / source.bins.length);
   if (level > 0.03) {
-    mic.speaking = true;
-    mic.quietAt = time;
-  } else if (time - mic.quietAt > 0.2) {
-    mic.speaking = false;
+    source.speaking = true;
+    source.quietAt = time;
+  } else if (time - source.quietAt > 0.2) {
+    source.speaking = false;
   }
-  return mic.speaking;
+  return source.speaking;
 }
+
+function speakingNow(time) {
+  const micTalking = mic && micMouthInput.checked ? sourceSpeaking(mic, time) : false;
+  const clipTalking = clip && !audioPlayer.paused ? sourceSpeaking(clip, time) : false;
+  const ttsTalking = speechTalking();
+  return micTalking || clipTalking || ttsTalking;
+}
+
+// Full screen audio bar: type a URL or pick a file, press Enter to play it.
+// The clip also drives the mouth, like the microphone does. That needs to read
+// the audio samples, which a URL from another site only allows if it sends
+// CORS headers. Without them the clip still plays, but the mouth stays still.
+const audioBar = document.querySelector("#audio-bar");
+const audioSrc = document.querySelector("#audio-src");
+const audioPick = document.querySelector("#audio-pick");
+const audioFile = document.querySelector("#audio-file");
+let audioPlayer = document.querySelector("#audio-player");
+let clip = null;
+let clipCtx = null;
+let pickedUrl = null;
+let pickedName = "";
+
+// Each clip gets a new player element: an element routed into Web Audio stays
+// routed, and would play a non-CORS clip as silence.
+function freshPlayer(sampled) {
+  const player = document.createElement("audio");
+  player.id = "audio-player";
+  player.controls = true;
+  if (sampled) player.crossOrigin = "anonymous";
+  audioPlayer.pause();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  audioPlayer.replaceWith(player);
+  audioPlayer = player;
+  clip = null;
+  if (!sampled) return player;
+  try {
+    clipCtx ??= new AudioContext();
+    const analyser = clipCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    const source = clipCtx.createMediaElementSource(player);
+    source.connect(analyser);
+    analyser.connect(clipCtx.destination);
+    clip = { analyser, bins: new Uint8Array(analyser.fftSize), speaking: false, quietAt: 0 };
+  } catch (error) {
+    console.warn("Clip lip sync unavailable.", error);
+  }
+  return player;
+}
+
+function playClip(url, sampled = true) {
+  audioSrc.classList.remove("bad");
+  const player = freshPlayer(sampled);
+  player.addEventListener("error", () => {
+    if (player !== audioPlayer) return;
+    // A URL without CORS fails to load in sampled mode. Play it unsampled.
+    if (sampled && !url.startsWith("blob:")) playClip(url, false);
+    else audioSrc.classList.add("bad");
+  }, { once: true });
+  player.src = url;
+  player.volume = volume();
+  clipCtx?.resume();
+  player.play().catch((error) => {
+    if (error.name !== "AbortError") console.warn(error);
+  });
+}
+
+// Anything that is not a link or a picked file is read out with the browser's
+// text-to-speech. Its sound cannot be sampled, so the mouth flaps for as long
+// as the voice is speaking.
+function looksLikeAudioUrl(text) {
+  if (/\s/.test(text)) return false;
+  if (/^(https?:|blob:|data:)/i.test(text)) return true;
+  return /\.(mp3|wav|ogg|oga|m4a|aac|flac|webm|opus)(\?.*)?$/i.test(text);
+}
+
+const speech = { active: false };
+
+// Voice picker. Chrome lists voices late (voiceschanged), and the list differs
+// per machine and per Chrome profile, so the choice is remembered by name and
+// falls back to the default when that voice isn't there.
+const voiceSelect = document.querySelector("#voice");
+const voiceTest = document.querySelector("#voice-test");
+const VOICE_KEY = "stick-stage-voice";
+let savedVoice = "";
+try {
+  savedVoice = localStorage.getItem(VOICE_KEY) || "";
+} catch {
+  // Storage blocked: the picker still works for this visit.
+}
+
+function listVoices() {
+  if (!("speechSynthesis" in window)) {
+    voiceSelect.disabled = true;
+    voiceTest.disabled = true;
+    return;
+  }
+  const voices = speechSynthesis.getVoices()
+    .slice()
+    .sort((a, b) => a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
+  const wanted = voiceSelect.value || savedVoice;
+  voiceSelect.replaceChildren(new Option("Default", ""));
+  for (const voice of voices) {
+    const label = `${voice.name} (${voice.lang})${voice.localService ? "" : " · online"}`;
+    voiceSelect.add(new Option(label, voice.voiceURI));
+  }
+  if (voices.some((voice) => voice.voiceURI === wanted)) voiceSelect.value = wanted;
+}
+
+function chosenVoice() {
+  if (!voiceSelect.value || !("speechSynthesis" in window)) return null;
+  return speechSynthesis.getVoices().find((voice) => voice.voiceURI === voiceSelect.value) ?? null;
+}
+
+if ("speechSynthesis" in window) speechSynthesis.addEventListener("voiceschanged", listVoices);
+listVoices();
+voiceSelect.addEventListener("change", () => {
+  savedVoice = voiceSelect.value;
+  try {
+    localStorage.setItem(VOICE_KEY, savedVoice);
+  } catch {
+    // Ignore: the choice just isn't remembered.
+  }
+});
+voiceTest.addEventListener("click", () => speak("Hi! This is my voice."));
+
+// One volume for the typed-text voice and for audio clips, remembered.
+const volumeInput = document.querySelector("#volume");
+const volumeValue = document.querySelector("#volume-value");
+const VOLUME_KEY = "stick-stage-volume";
+try {
+  const saved = localStorage.getItem(VOLUME_KEY);
+  if (saved !== null && Number.isFinite(Number(saved))) volumeInput.value = saved;
+} catch {
+  // Storage blocked: the slider still works for this visit.
+}
+function volume() {
+  return Number(volumeInput.value) / 100;
+}
+function showVolume() {
+  volumeValue.textContent = `${volumeInput.value}%`;
+  audioPlayer.volume = volume();
+}
+showVolume();
+volumeInput.addEventListener("input", showVolume);
+volumeInput.addEventListener("change", () => {
+  try {
+    localStorage.setItem(VOLUME_KEY, volumeInput.value);
+  } catch {
+    // Ignore: the choice just isn't remembered.
+  }
+});
+function speechTalking() {
+  if (!speech.active || !("speechSynthesis" in window)) return false;
+  if (!speechSynthesis.speaking || speechSynthesis.paused) return false;
+  return true;
+}
+
+// Speech bubble over the head, sized to stay inside the crop. Long lines roll
+// up like captions: a few lines show at a time, words appear as the voice
+// reaches them, and finished lines scroll out the top. Voices that don't report
+// word boundaries show the whole text and roll at an estimated reading pace.
+const bubble = document.querySelector("#bubble");
+const bubbleText = bubble.querySelector(".bubble-text");
+const bubbleSaid = bubble.querySelector(".said");
+const bubbleMark = bubble.querySelector(".mark");
+const bubbleRest = bubble.querySelector(".rest");
+const bubbleAnchor = new THREE.Vector3();
+const BUBBLE_LINES = 3;
+const LINE_HEIGHT = 1.12; // matches .bubble-body line-height
+const caption = { startedAt: 0, estimateMs: 1, words: false, done: false };
+let bubbleHideTimer = 0;
+let bubbleRevealTimer = 0;
+
+function bubbleShow(text) {
+  clearTimeout(bubbleHideTimer);
+  clearTimeout(bubbleRevealTimer);
+  bubbleSaid.textContent = "";
+  bubbleRest.textContent = text;
+  bubbleText.scrollTop = 0;
+  Object.assign(caption, {
+    startedAt: performance.now(),
+    estimateMs: Math.max(800, (text.length / 15) * 1000),
+    words: false,
+    done: false,
+  });
+  // Restart the pop for every new line, even if a bubble is already up.
+  bubble.classList.remove("show", "talking");
+  void bubble.offsetWidth;
+  bubble.classList.add("show", "talking");
+}
+
+function bubbleReveal(text, upTo) {
+  bubbleSaid.textContent = text.slice(0, upTo);
+  bubbleRest.textContent = text.slice(upTo);
+}
+
+function bubbleHide(delay) {
+  bubble.classList.remove("talking");
+  caption.done = true;
+  clearTimeout(bubbleHideTimer);
+  bubbleHideTimer = setTimeout(() => bubble.classList.remove("show"), delay);
+}
+
+// The crop box on screen, clipped to the pane. In full screen the crop fills
+// the screen, so the same math gives the visible area there too.
+function cropRect() {
+  const left = stageView.offsetLeft + crop.x * stageView.offsetWidth;
+  const top = stageView.offsetTop + crop.y * stageView.offsetHeight;
+  return {
+    left: Math.max(0, left),
+    top: Math.max(0, top),
+    right: Math.min(stagePane.clientWidth, left + crop.w * stageView.offsetWidth),
+    bottom: Math.min(stagePane.clientHeight, top + crop.h * stageView.offsetHeight),
+  };
+}
+
+function scrollCaption(fontPx) {
+  const lineH = fontPx * LINE_HEIGHT;
+  const visible = Math.max(1, Math.round(bubbleText.clientHeight / lineH));
+  const total = Math.max(1, Math.round(bubbleText.scrollHeight / lineH));
+  const maxScroll = bubbleText.scrollHeight - bubbleText.clientHeight;
+  if (maxScroll <= 1) {
+    bubbleText.scrollTop = 0;
+    return;
+  }
+  // The line being spoken sits on the bottom row once the box is full.
+  let line;
+  if (caption.done) line = total - 1;
+  else if (caption.words) line = Math.floor((bubbleMark.offsetTop + 1) / lineH);
+  else line = Math.floor(Math.min(1, (performance.now() - caption.startedAt) / caption.estimateMs) * total);
+  const target = Math.min(maxScroll, Math.max(0, (line - visible + 1) * lineH));
+  const now = bubbleText.scrollTop;
+  bubbleText.scrollTop = Math.abs(target - now) < 0.5 ? target : now + (target - now) * 0.2;
+}
+
+function placeBubble() {
+  if (!bubble.classList.contains("show")) return;
+  const area = cropRect();
+  const areaW = Math.max(1, area.right - area.left);
+  const areaH = Math.max(1, area.bottom - area.top);
+  const fontPx = Math.max(16, Math.min(64, areaH * 0.05));
+  const lineH = fontPx * LINE_HEIGHT;
+  const tail = fontPx * 1.05;
+  const chrome = fontPx * 1.05 + 8; // body padding plus border, top and bottom
+
+  figure.head.getWorldPosition(bubbleAnchor);
+  bubbleAnchor.y += 0.2;
+  bubbleAnchor.project(camera);
+  let x = stageView.offsetLeft + ((bubbleAnchor.x + 1) / 2) * stageView.offsetWidth;
+  let y = stageView.offsetTop + ((1 - bubbleAnchor.y) / 2) * stageView.offsetHeight;
+
+  // Largest bubble that fits in the crop: up to BUBBLE_LINES lines tall, never
+  // wider than most of the crop, and shorter if the head is near the top.
+  const roomAbove = y - area.top - tail - chrome - 6;
+  const lines = Math.max(1, Math.min(BUBBLE_LINES, Math.floor(roomAbove / lineH), Math.floor((areaH - tail - chrome) / lineH)));
+  bubble.style.fontSize = `${fontPx}px`;
+  bubble.style.maxWidth = `${Math.min(areaW * 0.8, fontPx * 14)}px`;
+  bubbleText.style.maxHeight = `${lines * lineH}px`;
+  scrollCaption(fontPx);
+
+  const w = bubble.offsetWidth;
+  const h = bubble.offsetHeight;
+  x = Math.min(Math.max(x, area.left + w / 2 + 6), area.right - w / 2 - 6);
+  y = Math.min(Math.max(y, area.top + h + tail + 6), area.bottom - 6);
+  bubble.style.transform = `translate(${x - w / 2}px, ${y - h}px)`;
+}
+
+// onEvent gets "started", "ended" or "failed" (used to report back to stage.exe).
+function speak(text, onEvent = () => {}) {
+  if (!("speechSynthesis" in window)) {
+    audioSrc.classList.add("bad");
+    console.warn("This browser has no text-to-speech.");
+    onEvent("failed");
+    return;
+  }
+  audioSrc.classList.remove("bad");
+  audioPlayer.pause();
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.volume = volume();
+  const voice = chosenVoice();
+  if (voice) {
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+  }
+  let sawBoundary = false;
+  utterance.onstart = () => {
+    speech.active = true;
+    bubbleShow(text);
+    bubbleRevealTimer = setTimeout(() => {
+      if (!sawBoundary) bubbleReveal(text, text.length);
+    }, 700);
+    onEvent("started");
+  };
+  utterance.onboundary = (event) => {
+    if (event.name && event.name !== "word") return;
+    sawBoundary = true;
+    caption.words = true;
+    let end = event.charIndex + (event.charLength || 0);
+    if (!event.charLength) {
+      const gap = text.slice(event.charIndex).search(/\s/);
+      end = gap === -1 ? text.length : event.charIndex + gap;
+    }
+    bubbleReveal(text, end);
+  };
+  utterance.onend = () => {
+    speech.active = false;
+    bubbleReveal(text, text.length);
+    bubbleHide(1800);
+    onEvent("ended");
+  };
+  utterance.onerror = (event) => {
+    speech.active = false;
+    if (event.error === "canceled" || event.error === "interrupted") {
+      onEvent("ended");
+      return;
+    }
+    console.warn("Speech failed:", event.error);
+    audioSrc.classList.add("bad");
+    bubbleHide(0);
+    onEvent("failed");
+  };
+  speechSynthesis.speak(utterance);
+}
+
+// Link to stage.exe: it sends lines typed in its overlay, and hears back when
+// the voice starts and stops. Retries quietly, so the page also works when
+// served by serve-lan.mjs, which has no /ws.
+// The button turns the link off and on. Off is remembered, so a page that
+// should ignore the overlay stays off after a refresh.
+const hostButton = document.querySelector("#host-toggle");
+const hostState = document.querySelector("#host-state");
+const HOST_KEY = "stick-stage-host";
+let hostWanted = true;
+try {
+  hostWanted = localStorage.getItem(HOST_KEY) !== "off";
+} catch {
+  // Storage blocked: connect, and the button still works for this visit.
+}
+let hostSocket = null;
+let hostRetry = 0;
+
+function showHost(state) {
+  const text = {
+    connected: "Overlay connected",
+    connecting: "Looking for stage.exe…",
+    off: "Overlay disconnected",
+  }[state];
+  hostState.textContent = text;
+  hostState.dataset.state = state;
+  hostButton.textContent = hostWanted ? "Disconnect" : "Connect";
+}
+
+function connectStageHost() {
+  clearTimeout(hostRetry);
+  if (!hostWanted || hostSocket || location.protocol === "file:") return;
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  showHost("connecting");
+  let socket;
+  try {
+    socket = new WebSocket(`${scheme}//${location.host}/ws`);
+  } catch {
+    hostRetry = setTimeout(connectStageHost, 3000);
+    return;
+  }
+  hostSocket = socket;
+  const reply = (type, id) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, id }));
+  };
+  socket.addEventListener("open", () => showHost("connected"));
+  socket.addEventListener("message", (event) => {
+    let message;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (message.type === "say" && typeof message.text === "string" && message.text.trim()) {
+      speak(message.text, (type) => reply(type, message.id));
+    }
+  });
+  socket.addEventListener("close", () => {
+    if (hostSocket === socket) hostSocket = null;
+    if (!hostWanted) return;
+    showHost("connecting");
+    hostRetry = setTimeout(connectStageHost, 3000);
+  });
+}
+
+function disconnectStageHost() {
+  clearTimeout(hostRetry);
+  const socket = hostSocket;
+  hostSocket = null;
+  socket?.close();
+  showHost("off");
+}
+
+hostButton.addEventListener("click", () => {
+  hostWanted = !hostWanted;
+  try {
+    localStorage.setItem(HOST_KEY, hostWanted ? "on" : "off");
+  } catch {
+    // Ignore: the choice just isn't remembered.
+  }
+  if (hostWanted) connectStageHost();
+  else disconnectStageHost();
+});
+
+if (hostWanted) connectStageHost();
+else showHost("off");
+
+audioPick.addEventListener("click", () => audioFile.click());
+audioFile.addEventListener("change", () => {
+  const file = audioFile.files?.[0];
+  if (!file) return;
+  if (pickedUrl) URL.revokeObjectURL(pickedUrl);
+  pickedUrl = URL.createObjectURL(file);
+  pickedName = file.name;
+  audioSrc.value = file.name;
+  audioFile.value = "";
+  audioSrc.focus();
+});
+
+audioBar.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = audioSrc.value.trim();
+  if (!text) return;
+  if (pickedUrl && text === pickedName) {
+    playClip(pickedUrl);
+  } else if (looksLikeAudioUrl(text)) {
+    playClip(new URL(text, location.href).href);
+  } else {
+    speak(text);
+    audioSrc.value = "";
+    return;
+  }
+  audioSrc.blur();
+});
+
+let idleTimer = 0;
+function wake() {
+  stagePane.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (document.fullscreenElement === stagePane && !audioBar.contains(document.activeElement)) {
+      stagePane.classList.add("idle");
+    }
+  }, 2500);
+}
+stagePane.addEventListener("pointermove", wake);
+stagePane.addEventListener("pointerdown", wake);
+audioBar.addEventListener("focusout", wake);
+document.addEventListener("fullscreenchange", () => {
+  wake();
+  if (document.fullscreenElement === stagePane) audioSrc.focus();
+});
 
 function smoothing() {
   return Number(smoothInput.value) / 100;
 }
 
 function setStatus(text) {
-  statusEl.textContent = text;
+  if (statusEl.textContent !== text) statusEl.textContent = text;
 }
 
-async function boot() {
-  try {
-    tracker = await createTracker();
-    startButton.disabled = false;
-    const faceNote = tracker.face ? `face ${tracker.face}` : "face model failed";
-    setStatus(`Pose model ready (${tracker.model}, ${tracker.delegate}, ${faceNote}). Start the camera.`);
-  } catch (error) {
-    console.error(error);
-    setStatus("Could not load the pose model. Check the network and refresh.");
+function setTalk(text) {
+  if (talkEl.textContent !== text) talkEl.textContent = text;
+}
+
+// Holistic is the expensive part, so only run it when the camera has delivered
+// a new frame. The display refreshes at 60 Hz or more and the camera at about
+// 30, so most render frames reuse the last result.
+let lastSample = null;
+let lastVideoTime = -1;
+const perf = { detectMs: 0, detects: 0, renders: 0, since: performance.now(), line: "" };
+function notePerf(now) {
+  perf.renders += 1;
+  const span = now - perf.since;
+  if (span < 1000) return;
+  const trackFps = Math.round((perf.detects * 1000) / span);
+  const renderFps = Math.round((perf.renders * 1000) / span);
+  const ms = perf.detects ? Math.round(perf.detectMs / perf.detects) : 0;
+  perf.line = tracker && cameraOn
+    ? ` ${tracker.delegate} (${tracker.mode}) · tracking ${trackFps} fps (${ms} ms each) · render ${renderFps} fps`
+    : "";
+  perf.detects = 0;
+  perf.detectMs = 0;
+  perf.renders = 0;
+  perf.since = now;
+}
+
+// The tracker (MediaPipe, its WASM, and the Holistic model, together tens of
+// MB) is only fetched on the first Start camera click, so opening the page
+// costs nothing on devices that only show the rig.
+let trackerLoad = null;
+function showLoad(fraction) {
+  loadEl.hidden = false;
+  if (fraction === null) {
+    loadEl.classList.add("indeterminate");
+    loadEl.removeAttribute("aria-valuenow");
+  } else {
+    loadEl.classList.remove("indeterminate");
+    const percent = Math.round(fraction * 100);
+    loadBar.style.width = `${percent}%`;
+    loadEl.setAttribute("aria-valuenow", String(percent));
   }
+}
+function loadTracker() {
+  if (tracker) return Promise.resolve(tracker);
+  if (!trackerLoad) {
+    trackerLoad = (async () => {
+      showLoad(0);
+      setStatus("Loading the pose model…");
+      const { createTracker } = await import("./tracker.js");
+      const loaded = await createTracker((progress) => {
+        if (progress.stage === "download") {
+          showLoad(progress.fraction);
+          const mb = (n) => (n / 1e6).toFixed(1);
+          setStatus(`Downloading the pose model… ${mb(progress.loaded)} / ${mb(progress.total)} MB`);
+        } else {
+          showLoad(null);
+          setStatus("Starting the pose model…");
+        }
+      });
+      tracker = loaded;
+      return loaded;
+    })().finally(() => {
+      loadEl.hidden = true;
+      trackerLoad = null;
+    });
+  }
+  return trackerLoad;
 }
 
 startButton.addEventListener("click", async () => {
@@ -230,12 +955,27 @@ startButton.addEventListener("click", async () => {
     video.srcObject = null;
     stream = null;
     cameraOn = false;
+    lastSample = null;
+    lastVideoTime = -1;
     stopMic();
     wrap.classList.remove("live");
     overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
     startButton.textContent = "Start camera";
     setStatus("Camera off. Showing the rest pose.");
     return;
+  }
+
+  if (!tracker) {
+    startButton.disabled = true;
+    try {
+      await loadTracker();
+    } catch (error) {
+      console.error(error);
+      setStatus("Could not load the pose model. Check the network and press Start camera to retry.");
+      return;
+    } finally {
+      startButton.disabled = false;
+    }
   }
 
   const videoConstraints = { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } };
@@ -263,7 +1003,7 @@ startButton.addEventListener("click", async () => {
   cameraOn = true;
   wrap.classList.add("live");
   startButton.textContent = "Stop camera";
-  setStatus("Looking for a person…");
+  setStatus(`Pose model ready (${tracker.delegate}). Looking for a person…`);
 });
 
 mirrorInput.addEventListener("change", () => {
@@ -275,35 +1015,64 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   let world = null;
+  let leftHand = null;
+  let rightHand = null;
   let expression = "neutral";
   let blink = 0;
 
   if (cameraOn && tracker) {
-    syncOverlaySize();
-    let sample = null;
-    try {
-      sample = tracker.detect(video, now);
-    } catch (error) {
-      console.error(error);
-      setStatus("Pose detection failed on this frame.");
+    if (tracker.gpuBlocked && !cpuSwitchStarted) {
+      cpuSwitchStarted = true;
+      setStatus("This GPU can't run Holistic. Switching to CPU…");
+      tracker.useCpu().then(() => {
+        if (cameraOn) setStatus("Holistic model ready (CPU). Looking for a person…");
+      }).catch((error) => {
+        console.error(error);
+        setStatus("Holistic failed on CPU too. Refresh and try again.");
+      });
     }
-    drawPose(sample?.landmarks ?? null);
+    // The worker tracks one frame at a time. While it is busy the rig keeps
+    // rendering with the last result, and the newest camera frame goes next.
+    if (video.readyState >= 2 && video.currentTime !== lastVideoTime && !tracker.busy) {
+      try {
+        if (tracker.submit(video, now)) lastVideoTime = video.currentTime;
+      } catch (error) {
+        console.error(error);
+        setStatus("Pose detection failed on this frame.");
+      }
+    }
+    const fresh = tracker.take();
+    if (fresh !== undefined) {
+      lastSample = fresh;
+      perf.detectMs += tracker.lastMs;
+      perf.detects += 1;
+      syncOverlaySize();
+      drawPose(fresh?.landmarks ?? null);
+      drawHand(fresh?.leftHandImage);
+      drawHand(fresh?.rightHandImage);
+    }
+    const sample = lastSample;
     world = sample?.worldLandmarks ?? null;
+    leftHand = sample?.leftHand ?? null;
+    rightHand = sample?.rightHand ?? null;
     expression = sample?.expression ?? "neutral";
     blink = sample?.blink ?? 0;
-    if (sample) setStatus(world ? "Tracking the upper body." : "No person in frame.");
+    if (sample) setStatus((world ? "Tracking the upper body." : "No person in frame.") + perf.line);
   }
 
   const talking = speakingNow(now / 1000);
   if (cameraOn) {
     const faceLine = `Expression: ${expression}.`;
-    if (!mic) talkEl.textContent = `No microphone. ${faceLine}`;
-    else if (talking) talkEl.textContent = `Speaking. Eyes stay on ${expression}.`;
-    else talkEl.textContent = faceLine;
+    if (!mic) setTalk(`No microphone. ${faceLine}`);
+    else if (!micMouthInput.checked && !talking) setTalk(`Mic ignored for the mouth. ${faceLine}`);
+    else if (talking) setTalk(`Speaking. Eyes stay on ${expression}.`);
+    else setTalk(faceLine);
   }
 
   figure.update({
     worldLandmarks: world,
+    leftHand,
+    rightHand,
     mirror: mirrorInput.checked,
     smoothing: smoothing(),
     time: now / 1000,
@@ -312,10 +1081,33 @@ function frame(now) {
     expression,
     blink,
   });
-  controls.update();
   renderer.render(scene, camera);
-  requestAnimationFrame(frame);
+  placeBubble();
 }
 
-requestAnimationFrame(frame);
-boot();
+// Chrome pauses requestAnimationFrame when the tab is hidden or the window is
+// minimized or covered, and throttles main-thread timers to about once a second.
+// Timers inside a worker are not throttled, so a worker tick keeps the tracker
+// and the rig running whenever animation frames stop arriving.
+const BACKGROUND_FPS = 30;
+let lastFrameAt = 0;
+function runFrame(now) {
+  lastFrameAt = now;
+  frame(now);
+  notePerf(now);
+}
+function animationLoop(now) {
+  runFrame(now);
+  requestAnimationFrame(animationLoop);
+}
+requestAnimationFrame(animationLoop);
+
+const tickWorker = new Worker(URL.createObjectURL(new Blob(
+  [`setInterval(() => postMessage(0), ${Math.round(1000 / BACKGROUND_FPS)});`],
+  { type: "text/javascript" },
+)));
+tickWorker.onmessage = () => {
+  const now = performance.now();
+  if (now - lastFrameAt > 1500 / BACKGROUND_FPS) runFrame(now);
+};
+

@@ -27,10 +27,8 @@ const BONES = [
   { from: ["lm", 11], to: ["lm", 12], radius: 0.034, stick: STICK },
   { from: ["lm", 11], to: ["lm", 13], radius: 0.028, stick: STICK },
   { from: ["lm", 13], to: ["lm", 15], radius: 0.024, stick: STICK },
-  { from: ["lm", 15], to: ["lm", 19], radius: 0.016, stick: STICK },
   { from: ["lm", 12], to: ["lm", 14], radius: 0.028, stick: STICK },
   { from: ["lm", 14], to: ["lm", 16], radius: 0.024, stick: STICK },
-  { from: ["lm", 16], to: ["lm", 20], radius: 0.016, stick: STICK },
   { from: ["lm", 11], to: ["lm", 23], radius: 0.03, stick: STICK, debugOnly: true },
   { from: ["lm", 12], to: ["lm", 24], radius: 0.03, stick: STICK, debugOnly: true },
   { from: ["lm", 23], to: ["lm", 24], radius: 0.032, stick: STICK, debugOnly: true },
@@ -38,7 +36,41 @@ const BONES = [
   { from: ["ex", "shoulder"], to: ["ex", "neck"], radius: 0.026, stick: STICK },
 ];
 
-const JOINTS = [11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
+const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24];
+
+// MediaPipe hand order: wrist, thumb, index, middle, ring, pinky.
+const HAND_LINKS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  [0, 17], [17, 18], [18, 19], [19, 20],
+];
+const HAND = 0.016;
+// Person's right hand, in stage space, relative to the wrist. Left mirrors X.
+const HAND_REST = [
+  [0, 0, 0],
+  [0.02, -0.012, 0.012],
+  [0.038, -0.02, 0.02],
+  [0.052, -0.028, 0.026],
+  [0.064, -0.034, 0.03],
+  [0.016, -0.028, 0.01],
+  [0.018, -0.05, 0.012],
+  [0.018, -0.07, 0.014],
+  [0.018, -0.088, 0.016],
+  [0, -0.03, 0.01],
+  [0, -0.054, 0.012],
+  [0, -0.076, 0.014],
+  [0, -0.096, 0.016],
+  [-0.016, -0.028, 0.01],
+  [-0.016, -0.048, 0.012],
+  [-0.016, -0.066, 0.014],
+  [-0.016, -0.082, 0.015],
+  [-0.03, -0.022, 0.008],
+  [-0.032, -0.04, 0.01],
+  [-0.034, -0.056, 0.012],
+  [-0.036, -0.07, 0.013],
+];
 
 function idleVector(index, time, target) {
   const base = IDLE[index];
@@ -93,7 +125,7 @@ export function createStickFigure() {
   // Same radius as the sticks, so a bend reads as one rounded line instead of two cut ends.
   const CAPS = [
     ["lm", 11], ["lm", 12], ["lm", 13], ["lm", 14],
-    ["lm", 15], ["lm", 16], ["lm", 19], ["lm", 20],
+    ["lm", 15], ["lm", 16],
     ["ex", "shoulder"], ["ex", "hip"],
   ];
   const capGeo = new THREE.SphereGeometry(1, 16, 12);
@@ -143,6 +175,19 @@ export function createStickFigure() {
   // Taller than wide. Local +Y is up on the face.
   eyeLeft.scale.set(0.62, 1.45, 0.75);
   eyeRight.scale.set(0.62, 1.45, 0.75);
+  // A closed blink is this bar, the same width as the open eye. Squashing the
+  // sphere any further sinks the ends into the face and the eye collapses.
+  const blinkGeo = new THREE.BoxGeometry(0.2, 0.014, 0.04);
+  function blinkLine(name) {
+    const mesh = new THREE.Mesh(blinkGeo, inkMaterial);
+    mesh.name = name;
+    mesh.visible = false;
+    mesh.position.z = 1.08;
+    cartoonHead.add(mesh);
+    return mesh;
+  }
+  const blinkLeft = blinkLine("blink-left");
+  const blinkRight = blinkLine("blink-right");
   // White covers in the eye's own space. They sit in front of the oval and
   // match the face, so the black reads as cut. Blink scales them with the eye.
   const coverMat = new THREE.MeshBasicMaterial({ color: 0xfffdf8 });
@@ -198,12 +243,35 @@ export function createStickFigure() {
   head.add(headPivot);
   root.add(head);
 
+  function makeHand(side) {
+    const points = Array.from({ length: 21 }, () => new THREE.Vector3());
+    const targets = Array.from({ length: 21 }, () => new THREE.Vector3());
+    const bones = HAND_LINKS.map(([from, to]) => {
+      const mesh = new THREE.Mesh(limbGeo, inkMaterial);
+      mesh.castShadow = false;
+      root.add(mesh);
+      return { from, to, mesh };
+    });
+    const caps = [];
+    for (let i = 1; i < 21; i += 1) {
+      const mesh = new THREE.Mesh(capGeo, inkMaterial);
+      mesh.visible = false;
+      root.add(mesh);
+      caps.push({ index: i, mesh });
+    }
+    return { side, points, targets, bones, caps };
+  }
+  const hands = { left: makeHand("left"), right: makeHand("right") };
+
   let style = "cartoon";
 
   function setStyle(next) {
     style = next === "debug" ? "debug" : "cartoon";
     const cartoon = style === "cartoon";
     for (const bone of bones) bone.mesh.material = cartoon ? inkMaterial : limbMaterial;
+    for (const hand of Object.values(hands)) {
+      for (const bone of hand.bones) bone.mesh.material = cartoon ? inkMaterial : limbMaterial;
+    }
     debugHead.visible = !cartoon;
     cartoonHead.visible = cartoon;
     for (const joint of joints) joint.mesh.visible = !cartoon;
@@ -230,7 +298,7 @@ export function createStickFigure() {
   const LOOKS = {
     neutral: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.22, mouthX: 1, mouthY: 1, open: 0, brows: false, unders: false },
     happy: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.23, mouthX: 1.12, mouthY: 1.75, open: 0, brows: false, unders: true },
-    sad: { eyeX: 0.6, eyeY: 1.4, tilt: 0, eyeLift: 0.14, mouthX: 0.95, mouthY: -1.15, open: 0, brows: false, unders: false },
+    sad: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.23, mouthX: 0.95, mouthY: -1.15, open: 0, brows: false, unders: true },
     angry: { eyeX: 0.62, eyeY: 1.45, tilt: 0, eyeLift: 0.22, mouthX: 1, mouthY: 1, open: 0, brows: true, unders: false, line: true },
     surprised: { eyeX: 0.68, eyeY: 2.05, tilt: 0, eyeLift: 0.28, mouthX: 1, mouthY: 1, open: 0.36, brows: false, unders: false },
   };
@@ -241,7 +309,11 @@ export function createStickFigure() {
     const alpha = state.snap ? 1 : 1 - Math.exp(-12 * dt);
     const damp = (current, target) => current + (target - current) * alpha;
     const blink = Math.min(Math.max(state.blink ?? 0, 0), 1);
-    const eyeY = look.eyeY * Math.max(0.08, 1 - blink);
+    // Width stays. Height eases down, then the line takes over before the oval can collapse.
+    const eyeY = look.eyeY * (1 - blink) + 0.28 * blink;
+    const shut = blink > 0.72;
+    eyeLeft.visible = !shut;
+    eyeRight.visible = !shut;
     eyeLeft.scale.x = damp(eyeLeft.scale.x, look.eyeX);
     eyeRight.scale.x = damp(eyeRight.scale.x, look.eyeX);
     eyeLeft.scale.y = damp(eyeLeft.scale.y, eyeY);
@@ -252,10 +324,19 @@ export function createStickFigure() {
     eyeRight.rotation.z = damp(eyeRight.rotation.z, -look.tilt);
     eyeLeft.position.y = damp(eyeLeft.position.y, look.eyeLift);
     eyeRight.position.y = damp(eyeRight.position.y, look.eyeLift);
-    browLeft.visible = look.brows;
-    browRight.visible = look.brows;
-    underLeft.visible = look.unders;
-    underRight.visible = look.unders;
+    const lineScale = look.eyeX / 0.62;
+    blinkLeft.visible = blink > 0.35;
+    blinkRight.visible = blink > 0.35;
+    blinkLeft.position.x = eyeLeft.position.x;
+    blinkRight.position.x = eyeRight.position.x;
+    blinkLeft.position.y = eyeLeft.position.y;
+    blinkRight.position.y = eyeRight.position.y;
+    blinkLeft.scale.set(lineScale, blink, 1);
+    blinkRight.scale.set(lineScale, blink, 1);
+    browLeft.visible = look.brows && blink < 0.45;
+    browRight.visible = look.brows && blink < 0.45;
+    underLeft.visible = look.unders && blink < 0.45;
+    underRight.visible = look.unders && blink < 0.45;
 
     if (state.talking) flap = Math.abs(Math.sin((state.time ?? 0) * 12));
     else if (state.snap) flap = 0;
@@ -341,19 +422,6 @@ export function createStickFigure() {
       points[i].lerp(target, state.snap ? 1 : follow);
     }
 
-    // A missed hand stays on the forearm instead of falling back to the rest pose.
-    for (const [indexId, wristId, elbowId] of [[19, 15, 13], [20, 16, 14]]) {
-      if (tracked.has(indexId) || !tracked.has(wristId) || !tracked.has(elbowId)) continue;
-      const index = targets[pointIndex.get(indexId)];
-      const wrist = points[pointIndex.get(wristId)];
-      const elbow = points[pointIndex.get(elbowId)];
-      scratch.hand.subVectors(wrist, elbow);
-      if (scratch.hand.lengthSq() < 1e-6) continue;
-      scratch.hand.normalize().multiplyScalar(0.1);
-      index.copy(wrist).add(scratch.hand);
-      point(indexId).lerp(index, state.snap ? 1 : follow);
-    }
-
     extra.shoulder.copy(point(11)).add(point(12)).multiplyScalar(0.5);
     extra.hip.copy(point(23)).add(point(24)).multiplyScalar(0.5);
     extra.ear.copy(point(7)).add(point(8)).multiplyScalar(0.5);
@@ -379,6 +447,7 @@ export function createStickFigure() {
     }
 
     for (const bone of bones) placeBone(bone);
+    placeHands(state, follow);
     for (const joint of joints) {
       joint.mesh.position.copy(point(joint.id));
       joint.mesh.visible = style === "debug";
@@ -410,11 +479,64 @@ export function createStickFigure() {
     root.updateMatrixWorld(true);
   }
 
+  function placeHands(state, follow) {
+    const mirror = state.mirror !== false;
+    for (const hand of Object.values(hands)) {
+      const wristId = hand.side === "left" ? 15 : 16;
+      const wrist = point(wristId);
+      const raw = hand.side === "left" ? state.leftHand : state.rightHand;
+      const live = raw && raw.length >= 21 && signs.locked && tracked.has(wristId);
+      const xFlip = hand.side === "left" ? -1 : 1;
+      if (live) {
+        const origin = raw[0];
+        for (let i = 0; i < 21; i += 1) {
+          const landmark = raw[i];
+          const stage = mapToStage({
+            x: landmark.x - origin.x,
+            y: landmark.y - origin.y,
+            z: landmark.z - origin.z,
+          }, signs, mirror);
+          hand.targets[i].set(wrist.x + stage.x, wrist.y + stage.y, wrist.z + stage.z);
+        }
+      } else {
+        for (let i = 0; i < 21; i += 1) {
+          const rest = HAND_REST[i];
+          hand.targets[i].set(wrist.x + rest[0] * xFlip, wrist.y + rest[1], wrist.z + rest[2]);
+        }
+      }
+      for (let i = 0; i < 21; i += 1) {
+        hand.points[i].lerp(hand.targets[i], state.snap ? 1 : follow);
+      }
+      const radius = style === "cartoon" ? HAND : 0.012;
+      for (const bone of hand.bones) {
+        const a = hand.points[bone.from];
+        const b = hand.points[bone.to];
+        const delta = scratch.delta.subVectors(b, a);
+        const len = delta.length();
+        if (len < 0.008 || len > 0.35) {
+          bone.mesh.visible = false;
+          continue;
+        }
+        bone.mesh.visible = true;
+        bone.mesh.position.copy(a).add(b).multiplyScalar(0.5);
+        bone.mesh.scale.set(radius, len, radius);
+        delta.multiplyScalar(1 / len);
+        if (scratch.up.dot(delta) < -0.999) bone.mesh.quaternion.set(1, 0, 0, 0);
+        else bone.mesh.quaternion.setFromUnitVectors(scratch.up, delta);
+      }
+      for (const cap of hand.caps) {
+        cap.mesh.visible = style === "cartoon";
+        cap.mesh.position.copy(hand.points[cap.index]);
+        cap.mesh.scale.setScalar(HAND);
+      }
+    }
+  }
+
   setStyle("cartoon");
   // Seed the rest pose so the first painted frame is a person, not a dot.
   update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true });
 
-  return { root, update, setStyle, bones, joints, caps, points, pointIndex, head, noseNub, extra };
+  return { root, update, setStyle, bones, joints, caps, points, pointIndex, head, noseNub, extra, hands };
 }
 
 export function runRigSelfTest() {
@@ -502,6 +624,7 @@ export function runRigSelfTest() {
   check(eye.scale.y > eye.scale.x, "sad eyes are not still vertical ovals");
   check(mouthMesh.visible === true && mouthMesh.scale.y < 0, "sad mouth is not a frown");
   check(figure.head.getObjectByName("brow-left").visible === false, "sad is drawing angry brows");
+  check(figure.head.getObjectByName("under-left").visible === true, "sad eyes are not the happy cut");
   figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "angry" });
   check(eye.scale.y > eye.scale.x * 1.5, "angry eyes lost the vertical oval");
   check(Math.abs(eye.rotation.z) < 0.08, "angry eyes are rotated instead of cut");
@@ -522,7 +645,9 @@ export function runRigSelfTest() {
   check(eye.scale.y > 1.8 && eye.scale.x < 0.9, "surprised eyes did not get taller");
   check(figure.head.getObjectByName("brow-left").visible === false, "surprised eyes are still cut");
   figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "neutral", blink: 1 });
-  check(eye.scale.y < 0.25, "closed eyes do not shrink");
+  check(eye.scale.x > 0.5, "closed eyes lost their width");
+  const blinkLineMesh = figure.head.getObjectByName("blink-left");
+  check(blinkLineMesh.visible === true && blinkLineMesh.scale.y > 0.9, "closed eyes are not a line");
   figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "surprised" });
   check(openMouth.visible && openMouth.scale.y < 0.55, "surprise does not hold a small open mouth");
   figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: Math.PI / 24, dt: 1, snap: true, talking: true, expression: "surprised" });
@@ -533,6 +658,12 @@ export function runRigSelfTest() {
   const spine = figure.bones.find((bone) => bone.to[1] === "hip");
   check(side && side.mesh.visible === false, "cartoon rig is still drawing the side torso");
   check(hipBar && hipBar.mesh.visible === false, "cartoon rig is still drawing the hip bar");
+  check(figure.hands.right.points[12].y < at(16).y - 0.05, "rest pose is missing the right hand");
+  check(figure.hands.right.bones.some((bone) => bone.mesh.visible), "hand sticks are hidden");
+  const trackedHand = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
+  trackedHand[12] = { x: 0, y: -0.12, z: 0, visibility: 1 };
+  figure.update({ worldLandmarks: world, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, leftHand: trackedHand });
+  check(figure.hands.left.points[12].y < at(15).y - 0.08, "tracked hand did not follow the wrist");
   check(upperArm.stick === spine.stick, "cartoon arm thickness does not match the body");
   check(figure.extra.neck.distanceTo(figure.extra.shoulder) > 0.08, "neck collapsed into the head");
   const elbowCap = figure.caps.find((cap) => cap.at[1] === 13);
