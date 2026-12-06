@@ -22,11 +22,12 @@
 
 **Y**our **A**rtificial **P**ersona with **P**ose **E**stimation and **R**ambling.
 
-YAPPER is a lightweight VTuber avatar that handles both video and audio in one
-place. Your webcam motion-captures your body, hands, and face, a cartoon stick
-figure copies you live, and its voice comes from your mic or from text you
-type. Stream or record without showing your face: viewers see and hear YAPPER
-instead.
+YAPPER is a lightweight VTuber avatar built around a recognizable base
+character that you can personalize. It handles both video and audio in one
+place: your webcam motion-captures your body, hands, and face, the cartoon
+stick figure copies you live, and its voice comes from your mic or from text
+you type. Stream or record without showing your face: viewers see and hear
+YAPPER instead.
 
 - **Moves like you:** body, hands, fingers, and facial expressions.
 - **Talks for you:** mic lip sync, or typed text-to-speech with a speech bubble.
@@ -177,3 +178,17 @@ Configured with `tailscale serve --bg --https=8765 https+insecure://127.0.0.1:87
 Check with `tailscale serve status`; disable with
 `tailscale serve --https=8765 off`. The proxy runs in the background and uses a
 trusted HTTPS certificate. This does not enable public internet access.
+
+## Roadmap
+
+YAPPER aims to make getting started with VTubing faster. The recognizable
+YAPPER character is the starting point: people can personalize him without
+having to find, rig, or upload a model. Head accessories, clothes, and custom
+text-to-speech (TTS) voices are examples of ways to make the character feel
+like your own.
+
+We also want to improve how YAPPER understands and communicates across face,
+voice, text, and other nonverbal inputs. More capable AI models could help
+recognize poses more accurately, capture a wider range of facial expressions,
+and improve speech recognition and speech-to-text, so YAPPER can respond more
+naturally to how people express themselves.
