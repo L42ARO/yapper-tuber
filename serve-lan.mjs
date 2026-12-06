@@ -42,7 +42,7 @@ server.on('error', error => {
   process.exitCode = 1;
 });
 server.listen(port, '0.0.0.0', () => {
-  console.log(`Stick Stage: https://localhost:${port}`);
+  console.log(`YAPPER: https://localhost:${port}`);
   for (const addresses of Object.values(networkInterfaces())) {
     for (const address of addresses || []) {
       if (address.family === 'IPv4' && !address.internal)

@@ -61,7 +61,7 @@ impl Shared {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let message = serde_json::json!({ "type": "say", "id": id, "text": text }).to_string();
         let sent = self.to_pages.send(message).is_ok();
-        self.set_voice(if sent { "Sent." } else { "No stage page is open." });
+        self.set_voice(if sent { "Sent." } else { "No YAPPER page is open." });
         sent
     }
 
@@ -69,7 +69,7 @@ impl Shared {
         match kind {
             "started" => self.set_voice("Speaking…"),
             "ended" => self.set_voice("Done."),
-            "failed" => self.set_voice("The page could not speak. Click once in the stage page, then try again."),
+            "failed" => self.set_voice("The page could not speak. Click once in the YAPPER page, then try again."),
             _ => {}
         }
     }

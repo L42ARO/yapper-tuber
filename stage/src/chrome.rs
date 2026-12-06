@@ -1,4 +1,4 @@
-//! Opens the stage in Chrome, only when a button asks for it.
+//! Opens YAPPER in Chrome, only when a button asks for it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

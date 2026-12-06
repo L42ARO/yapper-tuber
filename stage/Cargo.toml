@@ -2,7 +2,7 @@
 name = "stage"
 version = "0.1.0"
 edition = "2021"
-description = "Stick Stage host: serves the page, relays text to it over WebSocket, and shows an always-on-top input overlay."
+description = "YAPPER host: serves the page, relays text to it over WebSocket, and shows an always-on-top input overlay."
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }

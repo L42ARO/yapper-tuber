@@ -1,6 +1,6 @@
-# Starts Stick Stage: the server plus the always-on-top overlay.
+# Starts YAPPER: the server plus the always-on-top overlay.
 # Builds stage.exe first if it is missing or the Rust code changed since the
-# last build. Chrome only opens when you click Open stage in the overlay.
+# last build. Chrome only opens when you click Open YAPPER in the overlay.
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'stage'
 $exe = Join-Path $project 'target\release\stage.exe'
@@ -23,7 +23,7 @@ if ($needsBuild) {
 }
 
 if (Get-Process -Name stage -ErrorAction SilentlyContinue) {
-    Write-Host 'Stick Stage is already running.'
+    Write-Host 'YAPPER is already running.'
     return
 }
 Start-Process -FilePath $exe -WorkingDirectory $PSScriptRoot

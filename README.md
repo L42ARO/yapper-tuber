@@ -1,16 +1,17 @@
-# Stick Stage
+# YAPPER
 
-Custom browser VTuber with pose, hand, face, and microphone tracking.
+**Y**our **A**rtificial **P**ersona with **P**ose **E**stimation and **R**ambling:
+a custom browser avatar with pose, hand, face, and microphone tracking.
 
-## Stage host (stage.exe)
+## YAPPER host (stage.exe)
 
 `stage/` is a Rust program that replaces `start-lan.ps1`. It serves the page on
 `https://localhost:8765` (and the LAN address, with the same `.lan` certificate)
 and shows a small always-on-top overlay:
 
-- Type a line and press Enter: every open stage page speaks it with the
+- Type a line and press Enter: every open YAPPER page speaks it with the
   browser's voice and shows it in a speech bubble over the rig's head.
-- **Open stage** opens the background-proof Chrome window (same as
+- **Open YAPPER** opens the background-proof Chrome window (same as
   `open-stage.ps1`). **Chrome tab** opens it in your normal Chrome. Chrome
   only opens when you click one of these.
 - Drag the overlay by its title row. **×** quits it and stops the server.
@@ -18,7 +19,7 @@ and shows a small always-on-top overlay:
 Build once with `cargo build --release` in `stage/`, then run
 `stage\target\release\stage.exe`. Stop `serve-lan.mjs` first: both use port
 8765. Chrome only lets a page speak after you click in it once, so click the
-stage page (for example **Start camera**) before sending lines.
+YAPPER page (for example **Start camera**) before sending lines.
 
 ## Run on the local network
 
@@ -45,7 +46,7 @@ process listening on port 8765 and stop that process. Delete `.lan/cert.pem` and
 ## Keep it running in the background
 
 Chrome pauses drawing for tabs and windows it thinks are hidden, which freezes
-the rig in window capture. With the server running, open the stage with
+the rig in window capture. With the server running, open YAPPER with
 `powershell -ExecutionPolicy Bypass -File .\open-stage.ps1`. It starts Chrome
 in its own window and profile (`.chrome-stage/`) with background throttling
 off. Accept the certificate warning and camera prompt once. Keep the app as the

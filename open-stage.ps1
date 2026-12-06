@@ -1,4 +1,4 @@
-# Opens Stick Stage in its own Chrome window that keeps running when it is
+# Opens YAPPER in its own Chrome window that keeps running when it is
 # covered, minimized, or in the background. Normal Chrome pauses drawing and
 # slows timers for windows it thinks nobody can see, which freezes the rig in
 # window capture. Start the server with start-lan.ps1 first.

@@ -1,4 +1,4 @@
-//! Small always-on-top window: type a line, press Enter, the stage says it.
+//! Small always-on-top window: type a line, press Enter, YAPPER says it.
 //! Drag it by the title row. × quits the whole program, server included.
 
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ const OK: Color32 = Color32::from_rgb(120, 190, 120);
 pub fn run(shared: Arc<Shared>, root: Option<PathBuf>, port: u16) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Stick Stage")
+            .with_title("YAPPER")
             .with_inner_size([460.0, 132.0])
             .with_min_inner_size([360.0, 132.0])
             .with_always_on_top()
@@ -29,7 +29,7 @@ pub fn run(shared: Arc<Shared>, root: Option<PathBuf>, port: u16) -> eframe::Res
         ..Default::default()
     };
     eframe::run_native(
-        "Stick Stage",
+        "YAPPER",
         options,
         Box::new(move |cc| {
             shared.attach(cc.egui_ctx.clone());
@@ -86,12 +86,12 @@ impl eframe::App for Overlay {
             ui.horizontal(|ui| {
                 let pages = self.shared.pages.load(Ordering::SeqCst);
                 let (light, label) = match pages {
-                    0 => (MUTED, "no stage open".to_string()),
-                    1 => (OK, "1 stage connected".to_string()),
-                    n => (OK, format!("{n} stages connected")),
+                    0 => (MUTED, "YAPPER not open".to_string()),
+                    1 => (OK, "1 YAPPER connected".to_string()),
+                    n => (OK, format!("{n} YAPPERs connected")),
                 };
                 let title = ui.add(
-                    egui::Label::new(RichText::new("Stick Stage").strong().color(TEXT)).sense(Sense::click_and_drag()),
+                    egui::Label::new(RichText::new("YAPPER").strong().color(TEXT)).sense(Sense::click_and_drag()),
                 );
                 if title.drag_started() {
                     ctx.send_viewport_cmd(ViewportCommand::StartDrag);
@@ -106,20 +106,20 @@ impl eframe::App for Overlay {
                     let close = ui.add(
                         egui::Button::new(RichText::new("×").size(16.0).color(TEXT)).frame(false),
                     );
-                    if close.on_hover_text("Quit Stick Stage (also stops the server)").clicked() {
+                    if close.on_hover_text("Quit YAPPER (also stops the server)").clicked() {
                         ctx.send_viewport_cmd(ViewportCommand::Close);
                     }
                     if ui
                         .button(RichText::new("Chrome tab").small())
-                        .on_hover_text("Open the stage in a normal Chrome tab (DevTools, quick checks)")
+                        .on_hover_text("Open YAPPER in a normal Chrome tab (DevTools, quick checks)")
                         .clicked()
                     {
                         self.note = chrome::open_tab(&self.url()).err();
                     }
                     let can_open = self.root.is_some();
                     if ui
-                        .add_enabled(can_open, egui::Button::new(RichText::new("Open stage").small().color(TEXT)).fill(ACCENT))
-                        .on_hover_text("Open the stage window that keeps running in the background")
+                        .add_enabled(can_open, egui::Button::new(RichText::new("Open YAPPER").small().color(TEXT)).fill(ACCENT))
+                        .on_hover_text("Open the YAPPER window that keeps running in the background")
                         .clicked()
                     {
                         if let Some(root) = &self.root {
