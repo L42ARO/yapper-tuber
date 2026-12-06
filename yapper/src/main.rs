@@ -11,13 +11,13 @@ use std::sync::Arc;
 
 const PORT: u16 = 8765;
 
-/// STAGE_PORT overrides the port, for testing next to a running server.
+/// YAPPER_PORT overrides the port, for testing next to a running server.
 fn port() -> u16 {
-    std::env::var("STAGE_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(PORT)
+    std::env::var("YAPPER_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(PORT)
 }
 
 /// The folder with index.html and js/main.js: the working folder or any
-/// folder above the executable (stage/target/release/stage.exe lives inside).
+/// folder above the executable (yapper/target/release/yapper.exe lives inside).
 fn find_root() -> Option<PathBuf> {
     let is_root = |dir: &Path| dir.join("index.html").is_file() && dir.join("js").join("main.js").is_file();
     let mut starts = Vec::new();
@@ -54,7 +54,7 @@ fn main() -> eframe::Result {
                 runtime.block_on(server::run(server_shared, root, port()));
             });
         }
-        None => shared.set_server("Can't find index.html. Run stage.exe from the project folder.".into()),
+        None => shared.set_server("Can't find index.html. Run yapper.exe from the project folder.".into()),
     }
 
     overlay::run(shared, root, port())

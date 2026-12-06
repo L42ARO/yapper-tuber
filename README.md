@@ -3,21 +3,21 @@
 **Y**our **A**rtificial **P**ersona with **P**ose **E**stimation and **R**ambling:
 a custom browser avatar with pose, hand, face, and microphone tracking.
 
-## YAPPER host (stage.exe)
+## YAPPER host (yapper.exe)
 
-`stage/` is a Rust program that replaces `start-lan.ps1`. It serves the page on
+`yapper/` is a Rust program that replaces `start-lan.ps1`. It serves the page on
 `https://localhost:8765` (and the LAN address, with the same `.lan` certificate)
 and shows a small always-on-top overlay:
 
 - Type a line and press Enter: every open YAPPER page speaks it with the
   browser's voice and shows it in a speech bubble over the rig's head.
 - **Open YAPPER** opens the background-proof Chrome window (same as
-  `open-stage.ps1`). **Chrome tab** opens it in your normal Chrome. Chrome
+  `open-yapper.ps1`). **Chrome tab** opens it in your normal Chrome. Chrome
   only opens when you click one of these.
 - Drag the overlay by its title row. **×** quits it and stops the server.
 
-Build once with `cargo build --release` in `stage/`, then run
-`stage\target\release\stage.exe`. Stop `serve-lan.mjs` first: both use port
+Run `powershell -ExecutionPolicy Bypass -File .\yapper.ps1`: it builds
+`yapper\target\release\yapper.exe` when needed and starts it. Stop `serve-lan.mjs` first: both use port
 8765. Chrome only lets a page speak after you click in it once, so click the
 YAPPER page (for example **Start camera**) before sending lines.
 
@@ -47,8 +47,8 @@ process listening on port 8765 and stop that process. Delete `.lan/cert.pem` and
 
 Chrome pauses drawing for tabs and windows it thinks are hidden, which freezes
 the rig in window capture. With the server running, open YAPPER with
-`powershell -ExecutionPolicy Bypass -File .\open-stage.ps1`. It starts Chrome
-in its own window and profile (`.chrome-stage/`) with background throttling
+`powershell -ExecutionPolicy Bypass -File .\open-yapper.ps1`. It starts Chrome
+in its own window and profile (`.chrome-yapper/`) with background throttling
 off. Accept the certificate warning and camera prompt once. Keep the app as the
 only tab in that window: a tab behind another tab is still paused.
 

@@ -4,7 +4,7 @@
 # window capture. Start the server with start-lan.ps1 first.
 #
 # The flags only apply to a fresh Chrome process, so this uses its own profile
-# folder (.chrome-stage) instead of your everyday Chrome. Camera permission and
+# folder (.chrome-yapper) instead of your everyday Chrome. Camera permission and
 # the certificate warning are asked once and then remembered in that profile.
 param([string]$Url = 'https://localhost:8765')
 
@@ -16,7 +16,7 @@ $chrome = @(
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$chrome) { throw 'Google Chrome was not found.' }
 
-$profileDir = Join-Path $PSScriptRoot '.chrome-stage'
+$profileDir = Join-Path $PSScriptRoot '.chrome-yapper'
 Start-Process -FilePath $chrome -ArgumentList @(
     "--user-data-dir=`"$profileDir`"",
     '--disable-backgrounding-occluded-windows',

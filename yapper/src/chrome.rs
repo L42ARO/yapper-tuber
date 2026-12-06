@@ -14,12 +14,12 @@ fn chrome_path() -> Option<PathBuf> {
 }
 
 /// Its own window and profile with background throttling off, so the rig keeps
-/// drawing when covered or minimized. Same flags as open-stage.ps1. The flags
+/// drawing when covered or minimized. Same flags as open-yapper.ps1. The flags
 /// only work in a fresh Chrome process, hence the separate profile folder.
 pub fn open_stage(root: &Path, url: &str) -> Result<(), String> {
     let chrome = chrome_path().ok_or("Google Chrome was not found.")?;
     Command::new(chrome)
-        .arg(format!("--user-data-dir={}", root.join(".chrome-stage").display()))
+        .arg(format!("--user-data-dir={}", root.join(".chrome-yapper").display()))
         .args([
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",

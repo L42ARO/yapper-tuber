@@ -3,6 +3,19 @@ import { runExpressionSelfTest } from "./expressions.js";
 import { runMappingSelfTest } from "./frame.js";
 import { createStickFigure, runRigSelfTest } from "./figure.js";
 
+// Settings used to be saved as stick-stage-*. Move them to yapper-* once, so
+// the rename keeps the crop, background, voice, volume and toggles.
+try {
+  for (const name of ["share", "mic-mouth", "voice", "volume", "host"]) {
+    const old = localStorage.getItem(`stick-stage-${name}`);
+    if (old === null) continue;
+    if (localStorage.getItem(`yapper-${name}`) === null) localStorage.setItem(`yapper-${name}`, old);
+    localStorage.removeItem(`stick-stage-${name}`);
+  }
+} catch {
+  // Storage blocked: nothing to move.
+}
+
 const EDGES = [
   [11, 12],
   [11, 13], [13, 15],
@@ -26,13 +39,13 @@ const startButton = document.querySelector("#start");
 const mirrorInput = document.querySelector("#mirror");
 const micMouthInput = document.querySelector("#mic-mouth");
 try {
-  micMouthInput.checked = localStorage.getItem("stick-stage-mic-mouth") !== "off";
+  micMouthInput.checked = localStorage.getItem("yapper-mic-mouth") !== "off";
 } catch {
   // Storage can be blocked. The box still works for this visit.
 }
 micMouthInput.addEventListener("change", () => {
   try {
-    localStorage.setItem("stick-stage-mic-mouth", micMouthInput.checked ? "on" : "off");
+    localStorage.setItem("yapper-mic-mouth", micMouthInput.checked ? "on" : "off");
   } catch {
     // Ignore: the choice just isn't remembered.
   }
@@ -124,7 +137,7 @@ function paintCrop() {
 
 function saveShare() {
   try {
-    localStorage.setItem("stick-stage-share", JSON.stringify({
+    localStorage.setItem("yapper-share", JSON.stringify({
       bg: bgInput.value,
       bgCustom,
       crop,
@@ -137,7 +150,7 @@ function saveShare() {
 
 function loadShare() {
   try {
-    const saved = JSON.parse(localStorage.getItem("stick-stage-share") || "null");
+    const saved = JSON.parse(localStorage.getItem("yapper-share") || "null");
     if (!saved) return;
     if (saved.crop) crop = clampCrop(saved.crop);
     if (typeof saved.bgCustom === "boolean") bgCustom = saved.bgCustom;
@@ -527,7 +540,7 @@ const speech = { active: false };
 // falls back to the default when that voice isn't there.
 const voiceSelect = document.querySelector("#voice");
 const voiceTest = document.querySelector("#voice-test");
-const VOICE_KEY = "stick-stage-voice";
+const VOICE_KEY = "yapper-voice";
 let savedVoice = "";
 try {
   savedVoice = localStorage.getItem(VOICE_KEY) || "";
@@ -573,7 +586,7 @@ voiceTest.addEventListener("click", () => speak("Hi! This is my voice."));
 // One volume for the typed-text voice and for audio clips, remembered.
 const volumeInput = document.querySelector("#volume");
 const volumeValue = document.querySelector("#volume-value");
-const VOLUME_KEY = "stick-stage-volume";
+const VOLUME_KEY = "yapper-volume";
 try {
   const saved = localStorage.getItem(VOLUME_KEY);
   if (saved !== null && Number.isFinite(Number(saved))) volumeInput.value = saved;
@@ -714,7 +727,7 @@ function placeBubble() {
   bubble.style.transform = `translate(${x - w / 2}px, ${y - h}px)`;
 }
 
-// onEvent gets "started", "ended" or "failed" (used to report back to stage.exe).
+// onEvent gets "started", "ended" or "failed" (used to report back to yapper.exe).
 function speak(text, onEvent = () => {}) {
   if (!("speechSynthesis" in window)) {
     audioSrc.classList.add("bad");
@@ -772,14 +785,14 @@ function speak(text, onEvent = () => {}) {
   speechSynthesis.speak(utterance);
 }
 
-// Link to stage.exe: it sends lines typed in its overlay, and hears back when
+// Link to yapper.exe: it sends lines typed in its overlay, and hears back when
 // the voice starts and stops. Retries quietly, so the page also works when
 // served by serve-lan.mjs, which has no /ws.
 // The button turns the link off and on. Off is remembered, so a page that
 // should ignore the overlay stays off after a refresh.
 const hostButton = document.querySelector("#host-toggle");
 const hostState = document.querySelector("#host-state");
-const HOST_KEY = "stick-stage-host";
+const HOST_KEY = "yapper-host";
 let hostWanted = true;
 try {
   hostWanted = localStorage.getItem(HOST_KEY) !== "off";
@@ -792,7 +805,7 @@ let hostRetry = 0;
 function showHost(state) {
   const text = {
     connected: "Overlay connected",
-    connecting: "Looking for stage.exe…",
+    connecting: "Looking for yapper.exe…",
     off: "Overlay disconnected",
   }[state];
   hostState.textContent = text;
