@@ -121,6 +121,47 @@ export function faceAxes(earLeft, earRight, nose) {
   };
 }
 
+// Face mesh points that carry the head pose. "left" and "right" are the
+// person's own eye outer corners, as with the ears in the pose model.
+export const HEAD_MESH = Object.freeze({ right: 33, left: 263, chin: 152, forehead: 10, nose: 1 });
+
+// Face mesh landmarks are fractions of the image: x of its width, y of its
+// height, and z on roughly the same scale as x. Undo the aspect so the axes are
+// square. The axes keep the world landmarks' directions (Y down, a smaller Z is
+// closer), so the signs deriveSigns() locked from the pose apply as they are.
+export function headPoints(mesh, aspect) {
+  if (!mesh || mesh.length < 264) return null;
+  const out = {};
+  for (const [name, index] of Object.entries(HEAD_MESH)) {
+    const p = mesh[index];
+    if (!p) return null;
+    out[name] = { x: p.x * aspect, y: p.y, z: (p.z ?? 0) * aspect };
+  }
+  return out;
+}
+
+// Head axes in stage space from the face mesh, with the same contract as
+// faceAxes(). `up` runs chin to forehead, so roll and nod come from the whole
+// face, not from the nose's few pixels above the ears. `face` is
+// perpendicular to the eye line and to `up`, turned toward the nose tip
+// (a cross product alone points backward once mirror off reflects the points).
+export function meshAxes(left, right, chin, forehead, nose) {
+  const across = sub(right, left);
+  const upRaw = sub(forehead, chin);
+  if (length(across) < 1e-5 || length(upRaw) < 1e-5) return null;
+  let face = cross(across, upRaw);
+  const faceSpan = length(face);
+  if (faceSpan < 1e-9) return null;
+  face = scale(face, 1 / faceSpan);
+  const center = scale(add(add(left, right), add(chin, forehead)), 0.25);
+  if (dot(face, sub(nose, center)) < 0) face = scale(face, -1);
+  const upFlat = sub(upRaw, scale(face, dot(upRaw, face)));
+  const upSpan = length(upFlat);
+  if (upSpan < 1e-5) return null;
+  const up = scale(upFlat, 1 / upSpan);
+  return { right: cross(up, face), up, face };
+}
+
 export function runMappingSelfTest() {
   const errors = [];
   const check = (ok, message) => {
@@ -169,6 +210,29 @@ export function runMappingSelfTest() {
   check(yawed && yawed.up[1] > 0.99, "yawed head up is not +Y");
   check(yawed && yawed.face[0] > 0.6 && yawed.face[2] > 0.6, "yawed head does not face between +X and +Z");
   check(yawed && yawed.right[0] > 0.6 && yawed.right[2] < -0.6, "yawed head right does not follow the ears");
+
+  // Face mesh, level, in stage space: eyes on ±X, chin below, nose forward.
+  const meshLevel = meshAxes([-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, 0.5]);
+  check(meshLevel && meshLevel.right[0] > 0.99 && meshLevel.up[1] > 0.99 && meshLevel.face[2] > 0.99,
+    "level face mesh axes are not stage axes");
+  // Mirror off reflects X, so the eyes swap sides. The face must still look
+  // forward and stay upright; only the right axis may follow the reflection.
+  const meshReflected = meshAxes([1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, 0.5]);
+  check(meshReflected && meshReflected.up[1] > 0.99 && meshReflected.face[2] > 0.99,
+    "reflected face mesh turned the head backward or upside down");
+  // Rolled 90° toward the figure's right: forehead on +X, chin on −X.
+  // By hand: up = (1,0,0), face = (0,0,1), right = up × face = (0,−1,0).
+  const meshRolled = meshAxes([0, 1, 0], [0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, 0.5]);
+  check(meshRolled && meshRolled.up[0] > 0.99 && meshRolled.right[1] < -0.99, "rolled face mesh lost the roll");
+  // Image layout (Y down, smaller Z closer) at 4:3: x is stretched by the aspect.
+  const mesh = [];
+  mesh[33] = { x: 0.4, y: 0.5, z: 0 };
+  mesh[263] = { x: 0.6, y: 0.5, z: 0 };
+  mesh[152] = { x: 0.5, y: 0.7, z: 0 };
+  mesh[10] = { x: 0.5, y: 0.3, z: 0 };
+  mesh[1] = { x: 0.5, y: 0.55, z: -0.05 };
+  const head = headPoints(mesh, 4 / 3);
+  check(head && Math.abs(head.left.x - 0.8) < 1e-9 && Math.abs(head.nose.z + 0.0667) < 1e-3, "head points ignore the aspect");
 
   return errors;
 }

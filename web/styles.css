@@ -322,6 +322,35 @@ input[type="color"] {
 .camera-wrap.mirrored video,
 .camera-wrap.mirrored canvas { transform: scaleX(-1); }
 
+/* Opacity, not display: none, so the video keeps playing and feeding the tracker. */
+.camera-wrap.view-points video,
+.camera-wrap.view-none video,
+.camera-wrap.view-none canvas { opacity: 0; }
+.camera-wrap.live.view-none::after {
+  content: "View off. Still tracking.";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #8c8172;
+}
+
+/* Live face numbers, shown with Points only. Not mirrored, so it stays readable. */
+.face-readout {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: none;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(9, 9, 8, 0.7);
+  color: #efe6d6;
+  font: 12px/1.35 ui-monospace, Consolas, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+.camera-wrap.live.view-points .face-readout { display: block; }
+
 .camera-placeholder {
   position: absolute;
   inset: 0;

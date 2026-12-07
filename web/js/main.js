@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { runExpressionSelfTest } from "./expressions.js";
-import { runMappingSelfTest } from "./frame.js";
+import { MOUTH_MESH, runExpressionSelfTest } from "./expressions.js";
+import { HEAD_MESH, runMappingSelfTest } from "./frame.js";
 import { createStickFigure, runRigSelfTest } from "./figure.js";
 
 // Settings used to be saved as stick-stage-*. Move them to yapper-* once, so
@@ -46,6 +46,38 @@ try {
 micMouthInput.addEventListener("change", () => {
   try {
     localStorage.setItem("yapper-mic-mouth", micMouthInput.checked ? "on" : "off");
+  } catch {
+    // Ignore: the choice just isn't remembered.
+  }
+});
+// Camera panel: "both" (camera + points), "points" (points only, with the
+// face readout), or "none" (nothing drawn). Tracking runs in all three; "none"
+// only saves the overlay drawing, mostly the face mesh's ~2,500 lines a frame.
+const VIEW_KEY = "yapper-camera-view";
+const cameraViewInput = document.querySelector("#camera-view");
+let cameraView = "both";
+try {
+  const saved = localStorage.getItem(VIEW_KEY);
+  // The old Points only checkbox, if this browser still has it.
+  const legacy = localStorage.getItem("yapper-points-only") === "on" ? "points" : null;
+  if (["both", "points", "none"].includes(saved)) cameraView = saved;
+  else if (legacy) cameraView = legacy;
+  localStorage.removeItem("yapper-points-only");
+} catch {
+  // Storage can be blocked. The choice still works for this visit.
+}
+function setCameraView(view) {
+  cameraView = view;
+  cameraViewInput.value = view;
+  for (const name of ["both", "points", "none"]) wrap.classList.toggle(`view-${name}`, name === view);
+  // getContext, not overlayCtx: this first runs before overlayCtx is declared.
+  if (view === "none") overlay.getContext("2d").clearRect(0, 0, overlay.width, overlay.height);
+}
+setCameraView(cameraView);
+cameraViewInput.addEventListener("change", () => {
+  setCameraView(cameraViewInput.value);
+  try {
+    localStorage.setItem(VIEW_KEY, cameraView);
   } catch {
     // Ignore: the choice just isn't remembered.
   }
@@ -357,6 +389,156 @@ function drawHand(landmarks) {
     overlayCtx.lineTo(pb.x * width, pb.y * height);
     overlayCtx.stroke();
   }
+}
+
+// Faint face mesh with the head pose points on top: the eye corners and the
+// chin-to-forehead line the head rotation is built from, and the nose tip.
+function drawFace(landmarks) {
+  if (!landmarks) return;
+  const width = overlay.width;
+  const height = overlay.height;
+  const edges = tracker?.faceEdges;
+  if (edges && edges.length) {
+    overlayCtx.lineWidth = 1;
+    overlayCtx.strokeStyle = "rgba(239, 230, 214, 0.35)";
+    overlayCtx.beginPath();
+    for (let i = 0; i < edges.length; i += 2) {
+      const a = landmarks[edges[i]];
+      const b = landmarks[edges[i + 1]];
+      if (!a || !b) continue;
+      overlayCtx.moveTo(a.x * width, a.y * height);
+      overlayCtx.lineTo(b.x * width, b.y * height);
+    }
+    overlayCtx.stroke();
+  } else {
+    overlayCtx.fillStyle = "rgba(239, 230, 214, 0.5)";
+    for (const p of landmarks) overlayCtx.fillRect(p.x * width - 0.75, p.y * height - 0.75, 1.5, 1.5);
+  }
+
+  const at = (index) => {
+    const p = landmarks[index];
+    return p ? [p.x * width, p.y * height] : null;
+  };
+  const line = (a, b) => {
+    if (!a || !b) return;
+    overlayCtx.beginPath();
+    overlayCtx.moveTo(a[0], a[1]);
+    overlayCtx.lineTo(b[0], b[1]);
+    overlayCtx.stroke();
+  };
+  overlayCtx.lineWidth = 2;
+  overlayCtx.strokeStyle = "#e24a2a";
+  line(at(HEAD_MESH.left), at(HEAD_MESH.right));
+  line(at(HEAD_MESH.chin), at(HEAD_MESH.forehead));
+  overlayCtx.strokeStyle = "#f2b84b";
+  line(at(MOUTH_MESH.upper), at(MOUTH_MESH.lower));
+  line(at(MOUTH_MESH.left), at(MOUTH_MESH.right));
+  overlayCtx.fillStyle = "#f2b84b";
+  for (const index of Object.values(MOUTH_MESH)) {
+    const p = at(index);
+    if (!p) continue;
+    overlayCtx.beginPath();
+    overlayCtx.arc(p[0], p[1], 3, 0, Math.PI * 2);
+    overlayCtx.fill();
+  }
+  overlayCtx.fillStyle = "#e24a2a";
+  for (const index of Object.values(HEAD_MESH)) {
+    const p = at(index);
+    if (!p) continue;
+    overlayCtx.beginPath();
+    overlayCtx.arc(p[0], p[1], index === HEAD_MESH.nose ? 4.5 : 3.5, 0, Math.PI * 2);
+    overlayCtx.fill();
+  }
+}
+
+// Record: every tracked frame from Record to Stop, downloaded as JSON on Stop,
+// so the classifier can be tuned against real faces. Turning the camera off
+// also stops and saves.
+const recordButton = document.querySelector("#record");
+let recording = null;
+const round = (n) => (typeof n === "number" ? Math.round(n * 1e4) / 1e4 : n);
+const points = (list) => (list ? list.map((p) => [round(p.x), round(p.y), round(p.z), round(p.visibility)]) : null);
+const roundAll = (object) => (object ? Object.fromEntries(Object.entries(object).map(([k, v]) => [k, round(v)])) : null);
+
+function recordSample(sample, now) {
+  if (!recording) return;
+  recording.frames.push({
+    t: Math.round(now - recording.started),
+    expression: sample?.expression ?? null,
+    expressionScore: round(sample?.expressionScore ?? null),
+    mouthSource: figure.mouthSource,
+    mouth: roundAll(sample?.mouth),
+    readout: roundAll(sample?.readout),
+    blink: round(sample?.blink ?? null),
+    blend: roundAll(sample?.blend),
+    aspect: round(sample?.aspect ?? null),
+    face: points(sample?.faceImage),
+    pose: points(sample?.landmarks),
+    poseWorld: points(sample?.worldLandmarks),
+  });
+}
+
+function finishRecording() {
+  if (!recording) return;
+  const done = recording;
+  recording = null;
+  clearInterval(done.timer);
+  recordButton.textContent = "Record";
+  const stamp = new Date(done.wall).toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  const file = {
+    app: "yapper",
+    recorded: new Date(done.wall).toISOString(),
+    seconds: Math.round((performance.now() - done.started) / 100) / 10,
+    mirror: mirrorInput.checked,
+    tracker: tracker ? { delegate: tracker.delegate, mode: tracker.mode } : null,
+    video: { width: video.videoWidth, height: video.videoHeight },
+    notes: "face/pose: [x, y, z, visibility] per landmark, normalized to the image. poseWorld in meters. t in ms.",
+    frames: done.frames,
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `yapper-tracking-${stamp}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  // The status line is rewritten every frame, so confirm on the button.
+  recordButton.textContent = `Saved ${done.frames.length} frames`;
+  setTimeout(() => {
+    if (!recording) recordButton.textContent = "Record";
+  }, 2500);
+}
+
+recordButton.addEventListener("click", () => {
+  if (recording) {
+    finishRecording();
+    return;
+  }
+  if (!cameraOn) return;
+  const started = performance.now();
+  recording = { started, wall: Date.now(), frames: [], timer: null };
+  const tick = () => {
+    const seconds = Math.floor((performance.now() - started) / 1000);
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    recordButton.textContent = `Stop recording ${clock}`;
+  };
+  tick();
+  recording.timer = setInterval(tick, 250);
+});
+
+const faceReadout = document.querySelector("#face-readout");
+const fixed = (n) => (n === null || n === undefined ? "  —  " : n.toFixed(2));
+function showReadout(sample) {
+  if (cameraView !== "points") return;
+  const r = sample?.readout;
+  const text = r
+    ? `smile ${fixed(r.smile)} → happy ${fixed(r.happy)}
+stretch ${fixed(r.stretch)}  corner ${fixed(r.cornerUp)}%
+jaw   ${fixed(r.jaw)}  lift ${fixed(r.lift)}
+${sample.expression} (${fixed(sample.expressionScore)})`
+    : "no face";
+  if (faceReadout.textContent !== text) faceReadout.textContent = text;
 }
 
 function drawPose(landmarks) {
@@ -948,6 +1130,42 @@ function setTalk(text) {
 // 30, so most render frames reuse the last result.
 let lastSample = null;
 let lastVideoTime = -1;
+
+// Tracking rate: 0 tracks every new camera frame, otherwise at most this many
+// a second. Tracking is the expensive part, so this is the setting that saves
+// processing. The rig keeps rendering and smoothing between tracked frames.
+const RATE_KEY = "yapper-track-rate";
+const trackRateInput = document.querySelector("#track-rate");
+let trackRate = 0;
+let trackDue = 0;
+try {
+  const saved = Number(localStorage.getItem(RATE_KEY));
+  if ([0, 20, 15, 10].includes(saved)) trackRate = saved;
+} catch {
+  // Storage can be blocked. The choice still works for this visit.
+}
+trackRateInput.value = String(trackRate);
+trackRateInput.addEventListener("change", () => {
+  trackRate = Number(trackRateInput.value) || 0;
+  trackDue = 0;
+  try {
+    localStorage.setItem(RATE_KEY, String(trackRate));
+  } catch {
+    // Ignore: the choice just isn't remembered.
+  }
+});
+// Camera frames land every ~33 ms, so a fixed gap would round 20 fps down to
+// 15. Schedule from the last due time instead: the average comes out right.
+// 4 ms of slack absorbs frame timing jitter.
+function trackingDue(now) {
+  if (!trackRate) return true;
+  return now >= trackDue - 4;
+}
+function trackingSubmitted(now) {
+  if (!trackRate) return;
+  const interval = 1000 / trackRate;
+  trackDue = Math.max(trackDue + interval, now - interval);
+}
 const perf = { detectMs: 0, detects: 0, renders: 0, since: performance.now(), line: "" };
 function notePerf(now) {
   perf.renders += 1;
@@ -1014,6 +1232,8 @@ startButton.addEventListener("click", async () => {
     video.srcObject = null;
     stream = null;
     cameraOn = false;
+    finishRecording();
+    recordButton.disabled = true;
     lastSample = null;
     lastVideoTime = -1;
     stopMic();
@@ -1060,6 +1280,7 @@ startButton.addEventListener("click", async () => {
   startMic(stream);
   await video.play();
   cameraOn = true;
+  recordButton.disabled = false;
   wrap.classList.add("live");
   startButton.textContent = "Stop camera";
   setStatus(`Pose model ready (${tracker.delegate}). Looking for a person…`);
@@ -1076,6 +1297,9 @@ function frame(now) {
   let world = null;
   let leftHand = null;
   let rightHand = null;
+  let face = null;
+  let mouth = null;
+  let expressionScore = 0;
   let expression = "neutral";
   let blink = 0;
 
@@ -1092,9 +1316,12 @@ function frame(now) {
     }
     // The worker tracks one frame at a time. While it is busy the rig keeps
     // rendering with the last result, and the newest camera frame goes next.
-    if (video.readyState >= 2 && video.currentTime !== lastVideoTime && !tracker.busy) {
+    if (video.readyState >= 2 && video.currentTime !== lastVideoTime && !tracker.busy && trackingDue(now)) {
       try {
-        if (tracker.submit(video, now)) lastVideoTime = video.currentTime;
+        if (tracker.submit(video, now)) {
+          lastVideoTime = video.currentTime;
+          trackingSubmitted(now);
+        }
       } catch (error) {
         console.error(error);
         setStatus("Pose detection failed on this frame.");
@@ -1106,14 +1333,22 @@ function frame(now) {
       perf.detectMs += tracker.lastMs;
       perf.detects += 1;
       syncOverlaySize();
-      drawPose(fresh?.landmarks ?? null);
-      drawHand(fresh?.leftHandImage);
-      drawHand(fresh?.rightHandImage);
+      if (cameraView !== "none") {
+        drawPose(fresh?.landmarks ?? null);
+        drawHand(fresh?.leftHandImage);
+        drawHand(fresh?.rightHandImage);
+        drawFace(fresh?.faceImage);
+        showReadout(fresh);
+      }
+      recordSample(fresh, now);
     }
     const sample = lastSample;
     world = sample?.worldLandmarks ?? null;
     leftHand = sample?.leftHand ?? null;
     rightHand = sample?.rightHand ?? null;
+    face = sample?.face ?? null;
+    mouth = sample?.mouth ?? null;
+    expressionScore = sample?.expressionScore ?? 0;
     expression = sample?.expression ?? "neutral";
     blink = sample?.blink ?? 0;
     if (sample) setStatus((world ? "Tracking the upper body." : "No person in frame.") + perf.line);
@@ -1121,7 +1356,9 @@ function frame(now) {
 
   const talking = speakingNow(now / 1000);
   if (cameraOn) {
-    const faceLine = `Expression: ${expression}.`;
+    // Last frame's mouth owner: the rig updates below, a frame behind is fine for text.
+    const owner = { speech: "speech", expression: expression, camera: "camera", rest: expression }[figure.mouthSource] ?? expression;
+    const faceLine = `Expression: ${expression}. Mouth: ${owner}.`;
     if (!mic) setTalk(`No microphone. ${faceLine}`);
     else if (!micMouthInput.checked && !talking) setTalk(`Mic ignored for the mouth. ${faceLine}`);
     else if (talking) setTalk(`Speaking. Eyes stay on ${expression}.`);
@@ -1132,6 +1369,9 @@ function frame(now) {
     worldLandmarks: world,
     leftHand,
     rightHand,
+    face,
+    mouth,
+    expressionScore,
     mirror: mirrorInput.checked,
     smoothing: smoothing(),
     time: now / 1000,

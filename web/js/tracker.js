@@ -1,8 +1,15 @@
 import {
+  FaceLandmarker,
   FilesetResolver,
   HolisticLandmarker,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/vision_bundle.mjs";
-import { blinkAmount, classifyExpression } from "./expressions.js";
+import { blinkAmount, classifyExpression, expressionConfidence, mouthShape, smileReadout } from "./expressions.js";
+import { headPoints } from "./frame.js";
+
+// Face mesh triangle edges as flat index pairs, for drawing the overlay.
+export const FACE_EDGES = Uint16Array.from(
+  (FaceLandmarker.FACE_LANDMARKS_TESSELATION ?? []).flatMap((edge) => [edge.start, edge.end]),
+);
 
 // 1.2.0 and later keep pose, face, and hands on the GPU. Only the blendshape
 // scores run on the CPU. 0.10.x aborted the whole Holistic graph instead.
@@ -91,7 +98,11 @@ async function downloadAssets(onProgress) {
 function finishSample(raw, state) {
   if (!raw) return null;
   const blend = raw.blend;
-  state.expression = blend ? classifyExpression(blend, state.expression) : "neutral";
+  // The mouth's shape tells a laugh from a yawn, so measure it first.
+  const mouth = raw.faceImage ? mouthShape(raw.faceImage, raw.aspect || 1) : null;
+  // The rig draws a stretched mouth flat.
+  if (mouth && blend) mouth.stretch = ((blend.mouthStretchLeft ?? 0) + (blend.mouthStretchRight ?? 0)) / 2;
+  state.expression = blend ? classifyExpression(blend, state.expression, mouth) : "neutral";
   return {
     landmarks: raw.landmarks,
     worldLandmarks: raw.worldLandmarks,
@@ -99,7 +110,14 @@ function finishSample(raw, state) {
     rightHand: raw.rightHand,
     leftHandImage: raw.leftHandImage,
     rightHandImage: raw.rightHandImage,
+    faceImage: raw.faceImage,
+    face: raw.faceImage ? headPoints(raw.faceImage, raw.aspect || 1) : null,
     expression: state.expression,
+    expressionScore: expressionConfidence(blend, state.expression, mouth),
+    mouth,
+    readout: blend ? smileReadout(blend, mouth) : null,
+    blend: blend ?? null,
+    aspect: raw.aspect || 1,
     blink: blend ? blinkAmount(blend) : 0,
   };
 }
@@ -116,6 +134,7 @@ function createWorkerTracker(model) {
 
   const tracker = {
     mode: "worker",
+    faceEdges: FACE_EDGES,
     get delegate() {
       return delegate;
     },
@@ -257,6 +276,7 @@ async function createMainThreadTracker(vision, model) {
 
   const tracker = {
     mode: "main thread",
+    faceEdges: FACE_EDGES,
     get delegate() {
       return current.delegate;
     },
@@ -287,6 +307,8 @@ async function createMainThreadTracker(vision, model) {
         rightHand: asLandmarkList(result.rightHandWorldLandmarks),
         leftHandImage: asLandmarkList(result.leftHandLandmarks),
         rightHandImage: asLandmarkList(result.rightHandLandmarks),
+        faceImage: asLandmarkList(result.faceLandmarks),
+        aspect: video.videoWidth / video.videoHeight,
         blend: blendMap(result),
       }, state);
       return true;

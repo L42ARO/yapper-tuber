@@ -33,11 +33,28 @@
       <div class="camera-wrap" id="camera-wrap">
         <video id="cam" playsinline muted></video>
         <canvas id="overlay"></canvas>
+        <div id="face-readout" class="face-readout" aria-live="off"></div>
         <div class="camera-placeholder">Camera is off</div>
       </div>
       <div class="controls">
         <button id="start" type="button">Start camera</button>
         <label><input id="mirror" type="checkbox" checked /> Mirror</label>
+        <label title="What the camera panel shows. Tracking runs either way; Nothing skips drawing the points">View
+          <select id="camera-view">
+            <option value="both" selected>Camera + points</option>
+            <option value="points">Points only</option>
+            <option value="none">Nothing</option>
+          </select>
+        </label>
+        <label title="How often the camera is tracked. Fewer frames save processing; the rig smooths in between">Tracking
+          <select id="track-rate">
+            <option value="0" selected>Every frame</option>
+            <option value="20">20 fps</option>
+            <option value="15">15 fps</option>
+            <option value="10">10 fps</option>
+          </select>
+        </label>
+        <button id="record" class="ghost" type="button" title="Record the tracking until you press Stop, then download it as a file" disabled>Record</button>
         <label title="Off: only typed text and audio clips move the mouth"><input id="mic-mouth" type="checkbox" checked /> Mic moves mouth</label>
         <label class="voice">Voice
           <select id="voice"><option value="">Default</option></select>

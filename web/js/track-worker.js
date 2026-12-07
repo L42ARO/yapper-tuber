@@ -102,6 +102,10 @@ self.onmessage = async ({ data }) => {
           rightHand: landmarkList(result.rightHandWorldLandmarks),
           leftHandImage: landmarkList(result.leftHandLandmarks),
           rightHandImage: landmarkList(result.rightHandLandmarks),
+          // The full mesh, normalized to the image. The page picks the head
+          // pose points from it and draws it on the camera overlay.
+          faceImage: landmarkList(result.faceLandmarks),
+          aspect: bitmap.width / bitmap.height,
           blend: blendMap(result),
         },
       });

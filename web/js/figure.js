@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { DEFAULT_SIGNS, deriveSigns, faceAxes, mapToStage } from "./frame.js";
+import { DEFAULT_SIGNS, deriveSigns, faceAxes, mapToStage, meshAxes } from "./frame.js";
+import { SURE_SCORE } from "./expressions.js";
 
 // Upper body only. Hips are the bottom of the torso, not the start of a leg.
 const USED = [0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24];
@@ -436,6 +437,12 @@ export function createStickFigure() {
   };
   let headRadius = 0.11;
   let flap = 0;
+  // The mouth the camera sees, eased so single noisy frames do not twitch it.
+  let meshOpen = 0;
+  let meshWide = 1;
+  let mouthSource = "rest";
+  // mouthStretch above this draws the closed mouth flat (rest reads 0.00-0.08).
+  const STRETCH_FLAT = 0.2;
 
   // Eyes stay upright ovals. Blink multiplies eyeY. Angry and happy do not
   // rotate the oval: a white brow or a white piece under the eye covers it.
@@ -486,13 +493,52 @@ export function createStickFigure() {
     else if (state.snap) flap = 0;
     else flap += (0 - flap) * (1 - Math.exp(-18 * dt));
 
-    // Speech owns the mouth. Otherwise surprise holds a small open mouth,
-    // and the other labels reshape the smile line.
-    if (flap > 0.08) {
+    const mesh = state.mouth;
+    if (mesh) {
+      const quick = state.snap ? 1 : 1 - Math.exp(-25 * dt);
+      meshOpen += (mesh.open - meshOpen) * quick;
+      meshWide += (mesh.wide - meshWide) * quick;
+    } else {
+      meshOpen = 0;
+      meshWide = 1;
+    }
+
+    // Who owns the mouth, highest first:
+    //   1. speech (text-to-speech, a clip, or the mic) flaps it
+    //   2. a sure expression shapes it (surprise holds it open, and so on)
+    //   3. a neutral or unsure expression lets the camera's mouth through
+    //   4. no face in view: the expression's shape, as before
+    const sure = state.expression && state.expression !== "neutral" && (state.expressionScore ?? 1) >= SURE_SCORE;
+    if (flap > 0.08) mouthSource = "speech";
+    else if (sure) mouthSource = "expression";
+    else if (mesh) mouthSource = "camera";
+    else mouthSource = "rest";
+
+    if (mouthSource === "speech") {
       mouth.visible = false;
       mouthLine.visible = false;
       openMouth.visible = true;
       openMouth.scale.set(1.15, 0.22 + flap * 0.5, 1);
+    } else if (mouthSource === "camera" && meshOpen > 0.08) {
+      // Height follows the lip gap; width follows the corners, so an "oo"
+      // narrows to a small round ring.
+      mouth.visible = false;
+      mouthLine.visible = false;
+      openMouth.visible = true;
+      openMouth.scale.set(THREE.MathUtils.clamp(meshWide * 1.1, 0.6, 1.4), 0.18 + meshOpen * 0.62, 1);
+    } else if (mouthSource === "camera" && (look.line || (mesh.stretch ?? 0) > STRETCH_FLAT)) {
+      // Lips together under an unsure angry, or pulled straight out: flat.
+      openMouth.visible = false;
+      mouth.visible = false;
+      mouthLine.visible = true;
+    } else if (mouthSource === "camera") {
+      // Lips together: the label's own line (neutral, a smile, a frown), as
+      // wide as the real mouth. The camera only decides open or closed.
+      openMouth.visible = false;
+      mouthLine.visible = false;
+      mouth.visible = true;
+      mouth.scale.x = damp(mouth.scale.x, look.mouthX * THREE.MathUtils.clamp(meshWide, 0.7, 1.3));
+      mouth.scale.y = damp(mouth.scale.y, look.mouthY);
     } else if (look.open > 0) {
       mouth.visible = false;
       mouthLine.visible = false;
@@ -605,11 +651,27 @@ export function createStickFigure() {
     debugHead.visible = style === "debug";
     cartoonHead.visible = style === "cartoon";
 
-    const axes = faceAxes(
-      [point(7).x, point(7).y, point(7).z],
-      [point(8).x, point(8).y, point(8).z],
-      [point(0).x, point(0).y, point(0).z],
-    );
+    // The face mesh gives the steadiest head pose, so the head can follow it
+    // faster than the body. Without a face, fall back to the ears and nose.
+    let axes = null;
+    let headFollow = follow;
+    const face = state.face;
+    if (face && signs.locked) {
+      const mirror = state.mirror !== false;
+      const at = (p) => {
+        const stage = mapToStage(p, signs, mirror);
+        return [stage.x, stage.y, stage.z];
+      };
+      axes = meshAxes(at(face.left), at(face.right), at(face.chin), at(face.forehead), at(face.nose));
+      if (axes) headFollow = 1 - Math.exp(-THREE.MathUtils.lerp(30, 9, state.smoothing ?? 0.35) * dt);
+    }
+    if (!axes) {
+      axes = faceAxes(
+        [point(7).x, point(7).y, point(7).z],
+        [point(8).x, point(8).y, point(8).z],
+        [point(0).x, point(0).y, point(0).z],
+      );
+    }
     if (axes) {
       scratch.x.set(axes.right[0], axes.right[1], axes.right[2]);
       scratch.y.set(axes.up[0], axes.up[1], axes.up[2]);
@@ -617,7 +679,7 @@ export function createStickFigure() {
       scratch.basis.makeBasis(scratch.x, scratch.y, scratch.z);
       scratch.aim.setFromRotationMatrix(scratch.basis);
       if (state.snap) head.quaternion.copy(scratch.aim);
-      else head.quaternion.slerp(scratch.aim, follow);
+      else head.quaternion.slerp(scratch.aim, headFollow);
     }
 
     updateFace(state);
@@ -681,7 +743,7 @@ export function createStickFigure() {
   // Seed the rest pose so the first painted frame is a person, not a dot.
   update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true });
 
-  return { root, update, setStyle, setOutline, outlineMaterial, bones, joints, caps, points, pointIndex, head, noseNub, extra, hands };
+  return { root, update, get mouthSource() { return mouthSource; }, setStyle, setOutline, outlineMaterial, bones, joints, caps, points, pointIndex, head, noseNub, extra, hands };
 }
 
 export function runRigSelfTest() {
@@ -742,6 +804,22 @@ export function runRigSelfTest() {
   const facing = nubDir.dot(oracle);
   check(facing > 0.75, `nose nub does not point at the nose landmark (${facing.toFixed(2)})`);
 
+  // A face mesh overrides the ears. This world is already in stage axes, so
+  // the signs are all +1. The face turns 45° toward −X, the other way from the
+  // ears above, so a rig still steering by the ears fails.
+  const meshFace = {
+    left: { x: -0.707, y: 0, z: -0.707 },
+    right: { x: 0.707, y: 0, z: 0.707 },
+    chin: { x: 0, y: -1, z: 0 },
+    forehead: { x: 0, y: 1, z: 0 },
+    nose: { x: -0.707, y: 0, z: 0.707 },
+  };
+  figure.update({ worldLandmarks: world, face: meshFace, mirror: true, smoothing: 0, time: 0, dt: 0.05, snap: true });
+  figure.noseNub.getWorldPosition(nubWorld);
+  figure.head.getWorldPosition(headWorld);
+  const meshFacing = nubWorld.sub(headWorld).normalize().dot(new THREE.Vector3(-0.707, 0, 0.707));
+  check(meshFacing > 0.75, `nose nub does not follow the face mesh (${meshFacing.toFixed(2)})`);
+
   const eye = figure.head.getObjectByName("eye-left");
   const mouthMesh = figure.head.getObjectByName("mouth");
   check(eye && eye.position.z > 0.8 && eye.position.x < 0, "cartoon eye is not on the left of the face");
@@ -797,8 +875,34 @@ export function runRigSelfTest() {
   check(openMouth.visible && openMouth.scale.y < 0.55, "surprise does not hold a small open mouth");
   figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: Math.PI / 24, dt: 1, snap: true, talking: true, expression: "surprised" });
   check(openMouth.scale.y > 0.55, "speech did not take the mouth back from surprise");
+  // Mouth priority: speech, then a sure expression, then the camera's mouth.
+  const wideOpen = { open: 0.8, wide: 1 };
+  const base = { worldLandmarks: null, mirror: true, smoothing: 0, dt: 1, snap: true };
+  figure.update({ ...base, time: 0, talking: false, expression: "neutral", mouth: wideOpen });
+  check(figure.mouthSource === "camera" && openMouth.visible && openMouth.scale.y > 0.6,
+    "a neutral face does not open the mouth the camera sees");
+  figure.update({ ...base, time: 0, talking: false, expression: "neutral", mouth: { open: 0, wide: 1 } });
+  check(figure.mouthSource === "camera" && !openMouth.visible && mouthMesh.visible, "closed lips on camera did not close the mouth");
+  figure.update({ ...base, time: 0, talking: false, expression: "happy", expressionScore: 0.38, mouth: wideOpen });
+  check(figure.mouthSource === "camera" && openMouth.visible, "an unsure smile took the mouth from the camera");
+  figure.update({ ...base, time: 0, talking: false, expression: "happy", expressionScore: 0.7, mouth: wideOpen });
+  check(figure.mouthSource === "expression" && !openMouth.visible && mouthMesh.scale.y > 1.5,
+    "a sure smile did not take the mouth from the camera");
+  figure.update({ ...base, time: Math.PI / 24, talking: true, expression: "happy", expressionScore: 0.7, mouth: wideOpen });
+  check(figure.mouthSource === "speech", "speech did not take the mouth from a sure expression");
+  figure.update({ ...base, time: 0, talking: false, expression: "angry", expressionScore: 0.4, mouth: { open: 0, wide: 1 } });
+  check(figure.mouthSource === "camera" && mouthLine.visible && !mouthMesh.visible, "an unsure angry with lips together is not flat");
+  figure.update({ ...base, time: 0, talking: false, expression: "angry", expressionScore: 0.4, mouth: wideOpen });
+  check(openMouth.visible && !mouthLine.visible, "an unsure angry hid the open mouth the camera sees");
+  figure.update({ ...base, time: 0, talking: false, expression: "neutral", mouth: { open: 0, wide: 1.2, stretch: 0.4 } });
+  check(mouthLine.visible && !mouthMesh.visible, "a stretched mouth is not flat");
+  figure.update({ ...base, time: 0, talking: false, expression: "angry", mouth: null });
+  check(figure.mouthSource === "expression" && mouthLine.visible, "an expression with no score lost the mouth");
+  figure.update({ ...base, time: 0, talking: false, expression: "neutral", mouth: null });
+  check(figure.mouthSource === "rest" && mouthMesh.visible, "no face did not fall back to the rest mouth");
+
   figure.update({ worldLandmarks: null, mirror: true, smoothing: 0, time: 0, dt: 1, snap: true, talking: false, expression: "neutral" });
-  const side = figure.bones.find((bone) => bone.from[1] === 11 && bone.to[1] === 23);
+  const side =figure.bones.find((bone) => bone.from[1] === 11 && bone.to[1] === 23);
   const hipBar = figure.bones.find((bone) => bone.from[1] === 23 && bone.to[1] === 24);
   const spine = figure.bones.find((bone) => bone.to[1] === "hip");
   check(side && side.mesh.visible === false, "cartoon rig is still drawing the side torso");
