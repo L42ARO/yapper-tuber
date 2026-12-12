@@ -909,8 +909,41 @@ function placeBubble() {
   bubble.style.transform = `translate(${x - w / 2}px, ${y - h}px)`;
 }
 
-// onEvent gets "started", "ended" or "failed" (used to report back to yapper.exe).
-function speak(text, onEvent = () => {}) {
+// Both input bars use the same speech queue on this page.
+const speechQueue = [];
+let currentSpeech = null;
+
+function speak(text, onEvent = () => {}, interrupt = false) {
+  const message = { text, onEvent };
+  if (interrupt) {
+    stopSpeech();
+    startSpeech(message);
+  } else if (currentSpeech) {
+    speechQueue.push(message);
+    onEvent("queued");
+  } else {
+    startSpeech(message);
+  }
+}
+
+function stopSpeech() {
+  if (!currentSpeech) return;
+  const { onEvent } = currentSpeech;
+  currentSpeech = null;
+  speech.active = false;
+  speechSynthesis.cancel();
+  bubbleHide(0);
+  onEvent("interrupted");
+}
+
+function cancelMessage() {
+  const queued = speechQueue.pop();
+  if (queued) queued.onEvent("removed");
+  else stopSpeech();
+}
+
+function startSpeech(message) {
+  const { text, onEvent } = message;
   if (!("speechSynthesis" in window)) {
     audioSrc.classList.add("bad");
     console.warn("This browser has no text-to-speech.");
@@ -919,7 +952,7 @@ function speak(text, onEvent = () => {}) {
   }
   audioSrc.classList.remove("bad");
   audioPlayer.pause();
-  speechSynthesis.cancel();
+  currentSpeech = message;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.volume = volume();
   const voice = chosenVoice();
@@ -927,8 +960,15 @@ function speak(text, onEvent = () => {}) {
     utterance.voice = voice;
     utterance.lang = voice.lang;
   }
+  const finish = (type) => {
+    currentSpeech = null;
+    onEvent(type);
+    const next = speechQueue.shift();
+    if (next) startSpeech(next);
+  };
   let sawBoundary = false;
   utterance.onstart = () => {
+    if (currentSpeech !== message) return;
     speech.active = true;
     bubbleShow(text);
     bubbleRevealTimer = setTimeout(() => {
@@ -937,6 +977,7 @@ function speak(text, onEvent = () => {}) {
     onEvent("started");
   };
   utterance.onboundary = (event) => {
+    if (currentSpeech !== message) return;
     if (event.name && event.name !== "word") return;
     sawBoundary = true;
     caption.words = true;
@@ -948,21 +989,23 @@ function speak(text, onEvent = () => {}) {
     bubbleReveal(text, end);
   };
   utterance.onend = () => {
+    if (currentSpeech !== message) return;
     speech.active = false;
     bubbleReveal(text, text.length);
     bubbleHide(1800);
-    onEvent("ended");
+    finish("ended");
   };
   utterance.onerror = (event) => {
+    if (currentSpeech !== message) return;
     speech.active = false;
     if (event.error === "canceled" || event.error === "interrupted") {
-      onEvent("ended");
+      finish("ended");
       return;
     }
     console.warn("Speech failed:", event.error);
     audioSrc.classList.add("bad");
     bubbleHide(0);
-    onEvent("failed");
+    finish("failed");
   };
   speechSynthesis.speak(utterance);
 }
@@ -1031,7 +1074,9 @@ function connectStageHost() {
       return;
     }
     if (message.type === "say" && typeof message.text === "string" && message.text.trim()) {
-      speak(message.text, (type) => reply(type, message.id));
+      speak(message.text, (type) => reply(type, message.id), message.interrupt === true);
+    } else if (message.type === "cancel") {
+      cancelMessage();
     }
   });
   socket.addEventListener("close", () => {
@@ -1081,6 +1126,21 @@ audioFile.addEventListener("change", () => {
 
 audioBar.addEventListener("submit", (event) => {
   event.preventDefault();
+  submitAudio();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing) return;
+  if (event.key === "Escape" && (audioBar.contains(event.target) || document.fullscreenElement === stagePane)) {
+    event.preventDefault();
+    if (!event.repeat) cancelMessage();
+  } else if (event.target === audioSrc && event.key === "Enter" && event.ctrlKey) {
+    event.preventDefault();
+    if (!event.repeat) submitAudio(true);
+  }
+});
+
+function submitAudio(interrupt = false) {
   const text = audioSrc.value.trim();
   if (!text) return;
   if (pickedUrl && text === pickedName) {
@@ -1088,12 +1148,12 @@ audioBar.addEventListener("submit", (event) => {
   } else if (looksLikeAudioUrl(text)) {
     playClip(new URL(text, location.href).href);
   } else {
-    speak(text);
+    speak(text, undefined, interrupt);
     audioSrc.value = "";
     return;
   }
   audioSrc.blur();
-});
+}
 
 let idleTimer = 0;
 function wake() {
@@ -1110,7 +1170,13 @@ stagePane.addEventListener("pointerdown", wake);
 audioBar.addEventListener("focusout", wake);
 document.addEventListener("fullscreenchange", () => {
   wake();
-  if (document.fullscreenElement === stagePane) audioSrc.focus();
+  if (document.fullscreenElement === stagePane) {
+    audioSrc.focus();
+    // Let the stage handle a tap of Escape before the browser exits fullscreen.
+    navigator.keyboard?.lock?.(["Escape"]).catch(() => {});
+  } else {
+    navigator.keyboard?.unlock?.();
+  }
 });
 
 function smoothing() {

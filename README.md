@@ -69,6 +69,11 @@ from disk instead, so page edits show up on refresh without rebuilding.
 
 - Type a line and press Enter: every open YAPPER page speaks it with the
   browser's voice and shows it in a speech bubble over the rig's head.
+- In the overlay or the stage audio bar, **Enter** queues text behind the
+  current speech. **Ctrl+Enter** interrupts it and speaks the new line first,
+  then resumes the queue.
+- **Esc** removes the newest queued line. When the queue is empty, **Esc**
+  stops the current speech.
 - **Open YAPPER** opens the background-proof Chrome window (same as
   `open-yapper.ps1`). **Chrome tab** opens it in your normal Chrome. Chrome
   only opens when you click one of these.

@@ -65,13 +65,13 @@ impl Overlay {
         format!("https://localhost:{}", self.port)
     }
 
-    fn send(&mut self) {
+    fn send(&mut self, interrupt: bool) {
         let line = self.text.trim().to_string();
         if line.is_empty() {
             return;
         }
         self.note = None;
-        if self.shared.say(&line) {
+        if self.shared.say(&line, interrupt) {
             self.text.clear();
         }
     }
@@ -140,6 +140,18 @@ impl eframe::App for Overlay {
 
             ui.add_space(6.0);
 
+            let escape = ui.input_mut(|input| {
+                let pressed = input.events.iter().any(|event| matches!(
+                    event,
+                    egui::Event::Key { key: Key::Escape, pressed: true, repeat: false, .. }
+                ));
+                input.consume_key(egui::Modifiers::NONE, Key::Escape) && pressed
+            });
+            if escape {
+                self.note = None;
+                self.shared.cancel();
+            }
+
             // Input row.
             ui.horizontal(|ui| {
                 let say_width = 56.0;
@@ -149,12 +161,25 @@ impl eframe::App for Overlay {
                         .hint_text("Type something to say, then Enter")
                         .margin(Margin::symmetric(8, 6)),
                 );
-                let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                let enter = ui.input(|input| {
+                    input.events.iter().find_map(|event| match event {
+                        egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. } => {
+                            Some(modifiers.ctrl)
+                        }
+                        _ => None,
+                    })
+                });
+                let submitted = enter.filter(|interrupt| {
+                    field.lost_focus() || (*interrupt && field.has_focus())
+                });
                 let clicked = ui
                     .add_sized([say_width, 30.0], egui::Button::new(RichText::new("Say").strong()).fill(ACCENT))
                     .clicked();
-                if entered || clicked {
-                    self.send();
+                let send = submitted.is_some() || clicked;
+                if send {
+                    self.send(submitted.unwrap_or(false));
+                }
+                if send || escape {
                     field.request_focus();
                 }
             });

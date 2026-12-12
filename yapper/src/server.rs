@@ -3,8 +3,9 @@
 //! Only the app's own files are served (the list in assets.rs). They come
 //! from the project folder when YAPPER runs from one, so page edits show up on
 //! refresh, and from the copies built into the executable otherwise.
-//! Messages to pages: {"type":"say","id":N,"text":"..."}.
-//! Messages from pages: {"type":"started"|"ended"|"failed","id":N}.
+//! Messages to pages: {"type":"say","id":N,"text":"...","interrupt":false}
+//! or {"type":"cancel"}. Pages report queued, started, ended, failed, removed,
+//! and interrupted events with the corresponding message ID.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
