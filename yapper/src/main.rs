@@ -3,8 +3,13 @@
 
 mod assets;
 mod chrome;
+#[cfg(windows)]
+mod keys;
+#[cfg(windows)]
+mod selection;
 mod overlay;
 mod server;
+mod settings;
 mod shared;
 
 use std::path::{Path, PathBuf};
@@ -76,8 +81,8 @@ fn find_root() -> Option<PathBuf> {
 }
 
 fn main() -> eframe::Result {
-    let shared = Arc::new(Shared::new());
     let places = Places::find();
+    let shared = Arc::new(Shared::new(settings::Settings::load(&places.data)));
 
     let server_shared = shared.clone();
     let server_places = places.clone();
@@ -88,6 +93,9 @@ fn main() -> eframe::Result {
             .expect("tokio runtime");
         runtime.block_on(server::run(server_shared, server_places, port()));
     });
+
+    #[cfg(windows)]
+    keys::start(shared.clone());
 
     overlay::run(shared, places.data, port())
 }

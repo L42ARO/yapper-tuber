@@ -74,6 +74,28 @@ from disk instead, so page edits show up on refresh without rebuilding.
   then resumes the queue.
 - **Esc** removes the newest queued line. When the queue is empty, **Esc**
   stops the current speech.
+- **Keyboard dictation**: press **Alt+`** (the key under Esc) anywhere, or
+  click **Dictate** in the overlay. While it's on, what you type in other apps
+  is also copied into the overlay's text box (Backspace and Ctrl+Backspace
+  delete from it too); nothing is spoken until you send it. Typing in the
+  overlay itself isn't copied twice. Enter in other apps sends nothing.
+- These shortcuts work from any app while `yapper.exe` runs:
+  - **Alt+`** turns dictation on and off.
+  - **Alt+1** sends the overlay's text, like pressing Enter in it.
+  - **Alt+2** brings the overlay forward with the cursor at the end of its
+    text box, so you can fix a typo and press Enter.
+  - **Alt+3** clears the overlay's text box.
+  - **Alt+Q** reads the text selected in the app in front out loud, after a
+    phrase you set under **⚙** in the overlay (`it says:` by default; leave
+    it empty to read the text alone). It copies the selection with Ctrl+C and
+    then puts your clipboard back. It does nothing in terminals, where Ctrl+C
+    would stop the running program. Clipboard history (Win+V) may keep the
+    copied text. Settings are saved in `settings.json` in yapper's data folder.
+
+  yapper takes these keys, so other apps don't see them. Dictation follows
+  keys, not the text field: pasted text, autocorrect, and edits made with the
+  mouse or arrow keys aren't copied, and accents typed with dead keys come out
+  as the plain letter.
 - **Open YAPPER** opens the background-proof Chrome window (same as
   `open-yapper.ps1`). **Chrome tab** opens it in your normal Chrome. Chrome
   only opens when you click one of these.

@@ -1,9 +1,24 @@
 //! State shared between the overlay (main thread) and the server (tokio).
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tokio::sync::broadcast;
+
+/// Work for the overlay from the system-wide keyboard hook (keys.rs).
+pub enum KeyAction {
+    /// Typed in another app while dictation is on: add it to the text box.
+    Text(String),
+    Backspace,
+    /// Ctrl+Backspace: delete the last word.
+    DeleteWord,
+    /// Alt+1: send the text box, like Enter.
+    Send,
+    /// Alt+2: bring the overlay forward, cursor in the text box.
+    Focus,
+    /// Alt+3: empty the text box.
+    Clear,
+}
 
 pub struct Shared {
     /// JSON messages sent to every connected page.
@@ -14,10 +29,15 @@ pub struct Shared {
     server: Mutex<String>,
     voice: Mutex<String>,
     ctx: OnceLock<eframe::egui::Context>,
+    /// Keyboard dictation: copy what is typed in other apps into the text box.
+    dictating: AtomicBool,
+    keys: Mutex<Vec<KeyAction>>,
+    /// Said before the selection Alt+Q reads (settings.json).
+    read_prefix: Mutex<String>,
 }
 
 impl Shared {
-    pub fn new() -> Self {
+    pub fn new(settings: crate::settings::Settings) -> Self {
         Self {
             to_pages: broadcast::channel(32).0,
             pages: AtomicUsize::new(0),
@@ -25,6 +45,9 @@ impl Shared {
             server: Mutex::new("Starting the server…".into()),
             voice: Mutex::new(String::new()),
             ctx: OnceLock::new(),
+            dictating: AtomicBool::new(false),
+            keys: Mutex::new(Vec::new()),
+            read_prefix: Mutex::new(settings.read_prefix),
         }
     }
 
@@ -36,6 +59,32 @@ impl Shared {
         if let Some(ctx) = self.ctx.get() {
             ctx.request_repaint();
         }
+    }
+
+    pub fn dictating(&self) -> bool {
+        self.dictating.load(Ordering::SeqCst)
+    }
+
+    pub fn set_dictating(&self, on: bool) {
+        self.dictating.store(on, Ordering::SeqCst);
+        self.repaint();
+    }
+
+    pub fn push_key(&self, action: KeyAction) {
+        self.keys.lock().unwrap().push(action);
+        self.repaint();
+    }
+
+    pub fn take_keys(&self) -> Vec<KeyAction> {
+        std::mem::take(&mut *self.keys.lock().unwrap())
+    }
+
+    pub fn read_prefix(&self) -> String {
+        self.read_prefix.lock().unwrap().clone()
+    }
+
+    pub fn set_read_prefix(&self, prefix: String) {
+        *self.read_prefix.lock().unwrap() = prefix;
     }
 
     pub fn server(&self) -> String {
@@ -51,7 +100,7 @@ impl Shared {
         self.voice.lock().unwrap().clone()
     }
 
-    fn set_voice(&self, text: &str) {
+    pub fn set_voice(&self, text: &str) {
         *self.voice.lock().unwrap() = text.to_string();
         self.repaint();
     }

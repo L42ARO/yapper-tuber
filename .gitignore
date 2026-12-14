@@ -2,3 +2,4 @@
 .chrome-yapper/
 yapper/target/
 yapper-tracking-*.json
+settings.json
