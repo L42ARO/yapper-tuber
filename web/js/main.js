@@ -305,16 +305,19 @@ camera.lookAt(0, camera.position.y, 0);
 // stencil: the head's outline uses it to stay under the headphones (figure.js).
 const renderer = new THREE.WebGLRenderer({ canvas: stageCanvas, antialias: true, stencil: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-const PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 2);
-// Full screen draws at most about a 1080p frame's worth of pixels.
-const FULLSCREEN_MAX_PIXELS = 1920 * 1080;
-renderer.setPixelRatio(PIXEL_RATIO);
+// Bound GPU work independently of display scaling and camera framing.
+const MAX_STAGE_PIXELS = 1280 * 720;
+
+function sizeRenderer(width, height) {
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(MAX_STAGE_PIXELS / (width * height)));
+  if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(width, height, false);
+}
 
 function paintSize(width, height) {
   if (width < 2 || height < 2) return;
   camera.clearViewOffset();
-  renderer.setPixelRatio(PIXEL_RATIO);
-  renderer.setSize(width, height, false);
+  sizeRenderer(width, height);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
 }
@@ -331,7 +334,7 @@ function resetStageView() {
 // stageView keeps the whole editor view, scaled so the crop fills the screen
 // (most of it hangs off screen). The canvas covers only the crop, and
 // setViewOffset renders just that window of the editor's camera, so no pixels
-// are drawn outside what is shown and the crop is drawn at screen sharpness.
+// are drawn outside what is shown.
 function layoutFullscreen() {
   const screenW = stagePane.clientWidth;
   const screenH = stagePane.clientHeight;
@@ -351,8 +354,7 @@ function layoutFullscreen() {
   stageCanvas.style.top = `${crop.y * viewH}px`;
   stageCanvas.style.width = `${cropW}px`;
   stageCanvas.style.height = `${cropH}px`;
-  renderer.setPixelRatio(Math.min(PIXEL_RATIO, Math.sqrt(FULLSCREEN_MAX_PIXELS / (cropW * cropH))));
-  renderer.setSize(cropW, cropH, false);
+  sizeRenderer(cropW, cropH);
   camera.aspect = editorW / editorH;
   camera.setViewOffset(viewW, viewH, crop.x * viewW, crop.y * viewH, cropW, cropH);
 }
@@ -1455,9 +1457,8 @@ function frame(now) {
 // Timers inside a worker are not throttled, so a worker tick keeps the tracker
 // and the rig running whenever animation frames stop arriving.
 const BACKGROUND_FPS = 30;
-// Tracking updates about 30 times a second, so drawing faster than 60 on a
-// 120/144 Hz screen only takes GPU time away from the tracker.
-const MAX_FPS = 60;
+// Smooth between tracking samples while limiting redraws on high-refresh displays.
+const MAX_FPS = 30;
 const FRAME_MS = 1000 / MAX_FPS;
 let lastFrameAt = 0;
 let nextFrameAt = 0;
@@ -1468,7 +1469,7 @@ function runFrame(now) {
 }
 function animationLoop(now) {
   requestAnimationFrame(animationLoop);
-  // 1 ms of slack so a 60 Hz screen, whose frames jitter, never drops one.
+  // Allow a millisecond of display timing jitter around the next deadline.
   if (now < nextFrameAt - 1) return;
   nextFrameAt = Math.max(nextFrameAt + FRAME_MS, now);
   runFrame(now);

@@ -143,7 +143,7 @@ function makeHeadphones(cupRim, bandRim) {
   const start = Math.asin(BAND_END_Y / BAND_RADIUS);
   for (const { grow, material, order, suffix } of bandLayers) {
     const band = new THREE.Mesh(
-      new THREE.TorusGeometry(BAND_RADIUS, BAND_TUBE + grow, 16, 48, Math.PI - 2 * start),
+      new THREE.TorusGeometry(BAND_RADIUS, BAND_TUBE + grow, 12, 32, Math.PI - 2 * start),
       material,
     );
     band.name = `headphone-band${suffix}`;
@@ -374,6 +374,8 @@ export function createStickFigure() {
   head.add(headPivot);
   root.add(head);
 
+  // Finger caps and their outline shells are much smaller than the body caps.
+  const fingerCapGeo = new THREE.SphereGeometry(1, 8, 6);
   function makeHand(side) {
     const points = Array.from({ length: 21 }, () => new THREE.Vector3());
     const targets = Array.from({ length: 21 }, () => new THREE.Vector3());
@@ -386,7 +388,7 @@ export function createStickFigure() {
     });
     const caps = [];
     for (let i = 1; i < 21; i += 1) {
-      const mesh = new THREE.Mesh(capGeo, inkMaterial);
+      const mesh = new THREE.Mesh(fingerCapGeo, inkMaterial);
       mesh.visible = false;
       addOutline(mesh, HAND, HAND_OUTLINE, true);
       root.add(mesh);
